@@ -2,7 +2,7 @@
 
 **Watch your Claude-made videos, click on what looks wrong, and let Claude fix it.**
 
-A free local studio from the **Written as Code** YouTube channel. You review a video, pin a note on the exact frame and spot, press *Send notes to Claude*, and Claude Code reads the notes (with the frame pictures), fixes the code and marks them fixed. When it looks right, you render.
+A free local studio from the [Written as Code](https://www.youtube.com/@WrittenasCode) YouTube channel. You review a video, pin a note on the exact frame and spot, press *Send notes to Claude*, and Claude Code reads the notes (with the frame pictures), fixes the code and marks them fixed. When it looks right, you render.
 
 ![Review screen: a pinned note on a frame, waveform and words on the timeline](docs/review.png)
 
