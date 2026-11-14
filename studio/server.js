@@ -1,0 +1,193 @@
+#!/usr/bin/env node
+// Written as Code Studio — local review studio for videos of any kind. Node 22+, ffmpeg; no packages.
+//   node studio/server.js            → http://127.0.0.1:7800
+// Config: studio/config.json { "port": 7800, "workspace": "..", "roots": [{ "path": "videos", "type": "folder" }] }
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+import { isInside, readJSON, writeJSON, serveFile, run } from './lib/util.js';
+import { scanAll, normWords } from './lib/scan.js';
+import { renderProject } from './lib/render.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url)), UI = path.join(HERE, 'ui'), CONFIG = path.join(HERE, 'config.json');
+const loadConfig = () => {
+  const c = readJSON(CONFIG, {}) || {};
+  const workspace = path.resolve(HERE, c.workspace || '..');
+  const roots = (c.roots || [{ path: 'videos', type: 'folder' }, { path: 'finished', type: 'folder' }]).map(r => ({ ...r, path: path.resolve(workspace, r.path) }));
+  return { port: +process.env.STUDIO_PORT || c.port || 7800, workspace, roots, workers: c.workers || Math.max(1, Math.min(4, Math.floor(os.cpus().length / 3))), raw: c };
+};
+let CFG = loadConfig();
+
+// ---------- projects ----------
+let projects = [], scannedAt = 0;
+const decorate = p => {
+  const url = rel => isInside(path.join(p.dir, rel), CFG.workspace) ? 'w/' + path.relative(CFG.workspace, path.join(p.dir, rel)).split(path.sep).map(encodeURIComponent).join('/') : `f/${p.id}/${rel.split('/').map(encodeURIComponent).join('/')}`;
+  const fileUrl = f => url(path.relative(p.dir, f).replace(/\\/g, '/'));
+  return { ...p, pageUrl: p.page ? url(p.page) : null, audioUrl: p.audio ? url(p.audio) : null, videoUrl: p.video ? fileUrl(p.video) : null,
+    framesUrl: p.frames ? { base: url(p.frames.rel === '' ? '.' : p.frames.rel).replace(/\/\.$/, ''), prefix: p.frames.prefix, digits: p.frames.digits, ext: p.frames.ext, start: p.frames.start, count: p.frames.count } : null,
+    outputs: p.outputs.map(o => ({ ...o, url: fileUrl(o.file) })),
+    posterUrl: (() => { const f = path.join(p.dir, '.studio', p.loose ? 'poster-' + p.id + '.jpg' : 'poster.jpg'); return fs.existsSync(f) ? fileUrl(f) + '?v=' + Math.round(fs.statSync(f).mtimeMs) : null; })() };
+};
+const rescan = async () => { projects = (await scanAll(CFG.roots)).map(decorate); scannedAt = Date.now(); return projects; };
+const find = id => projects.find(p => p.id === id);
+const pub = p => { const { cfg, ...rest } = p; return rest; };
+
+// ---------- live updates (SSE) ----------
+const clients = new Set();
+const broadcast = (type, data) => { const m = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of clients) c.write(m); };
+let watchTimer = null;
+const watchRoots = () => CFG.roots.forEach(r => { try { fs.watch(r.path, { recursive: true }, (ev, f) => {
+  if (!f || /(^|[\\/])(\.studio[\\/]peaks|\.chunks-|chunks[\\/])/.test(f)) return;
+  clearTimeout(watchTimer); watchTimer = setTimeout(async () => { await rescan(); broadcast('projects', { changed: f }); }, 400);
+}); } catch { } });
+
+// ---------- notes ----------
+const notesOf = p => readJSON(p.notesFile, []) || [];
+const saveNotes = (p, n) => { writeJSON(p.notesFile, n); broadcast('notes', { id: p.id }); };
+const saveImage = (p, nid, dataUrl) => {
+  const m = /^data:image\/(png|jpeg);base64,(.+)$/.exec(dataUrl || ''); if (!m) return null;
+  const f = path.join(path.dirname(p.notesFile), 'shots', `${nid}.${m[1] === 'png' ? 'png' : 'jpg'}`);
+  fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, Buffer.from(m[2], 'base64')); return f;
+};
+
+// ---------- waveform peaks (cached next to the notes) ----------
+async function peaks(p) {
+  const src = p.audio ? path.join(p.dir, p.audio) : p.video; if (!src) return null;
+  const st = fs.statSync(src), cache = path.join(path.dirname(p.notesFile), `peaks-${p.loose ? p.id : 'main'}.json`), c = readJSON(cache);
+  if (c && c.mtime === st.mtimeMs && c.src === src) return c;
+  const rate = 4000, per = 40; // 100 values per second
+  const ff = spawn('ffmpeg', ['-v', 'error', '-i', src, '-vn', '-ac', '1', '-ar', String(rate), '-f', 's16le', '-'], { windowsHide: true });
+  const vals = []; let max = 0, n = 0, rest = Buffer.alloc(0);
+  ff.stdout.on('data', d => { const b = Buffer.concat([rest, d]); const len = b.length - (b.length % 2);
+    for (let i = 0; i < len; i += 2) { const v = Math.abs(b.readInt16LE(i)); if (v > max) max = v; if (++n === per) { vals.push(max); max = 0; n = 0; } } rest = b.subarray(len); });
+  await new Promise(r => ff.on('close', r));
+  const top = Math.max(1, ...vals); const out = { src, mtime: st.mtimeMs, perSec: rate / per, v: vals.map(x => Math.round(x / top * 255)) };
+  writeJSON(cache, out); return out;
+}
+
+// ---------- render queue: one job at a time, chunks in parallel inside it ----------
+const jobs = []; let running = null;
+const jobView = j => ({ id: j.id, project: j.project, name: j.name, from: j.from, to: j.to, state: j.state, progress: j.progress, out: j.out, error: j.error, at: j.at, ended: j.ended });
+const pump = async () => {
+  if (running) return; const j = jobs.find(x => x.state === 'queued'); if (!j) return;
+  running = j; j.state = 'running'; j.ctrl = new AbortController(); broadcast('jobs', jobs.map(jobView));
+  try {
+    const p = find(j.project); if (!p) throw new Error('project is gone');
+    j.out = await renderProject(p, { baseUrl: `http://127.0.0.1:${CFG.port}`, from: j.from, to: j.to, workers: CFG.workers, signal: j.ctrl.signal,
+      onProgress: pr => { j.progress = pr; broadcast('job', jobView(j)); } });
+    j.state = 'done';
+  } catch (e) { j.state = j.ctrl.signal.aborted ? 'cancelled' : 'failed'; j.error = e.message; }
+  j.ended = Date.now(); running = null; broadcast('jobs', jobs.map(jobView)); await rescan(); broadcast('projects', {}); pump();
+};
+
+// ---------- http ----------
+const body = req => new Promise((res, rej) => { let b = ''; req.on('data', d => { b += d; if (b.length > 40e6) req.destroy(); }); req.on('end', () => { try { res(b ? JSON.parse(b) : {}); } catch (e) { rej(e); } }); });
+const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x'), P = decodeURIComponent(url.pathname), M = req.method;
+  // only this machine, only our own pages may call the API
+  const host = (req.headers.host || '').split(':')[0];
+  if (!['127.0.0.1', 'localhost'].includes(host)) { res.writeHead(403); return res.end('forbidden'); }
+  if (M !== 'GET' && M !== 'HEAD' && req.headers.origin && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(req.headers.origin)) { res.writeHead(403); return res.end('forbidden'); }
+  try {
+    if (P === '/api/events') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' }); res.write(': hi\n\n');
+      clients.add(res); req.on('close', () => clients.delete(res)); return;
+    }
+    if (P === '/api/projects') { if (url.searchParams.has('rescan') || Date.now() - scannedAt > 60000) await rescan(); return send(res, 200, { projects: projects.map(pub), roots: CFG.roots, workspace: CFG.workspace }); }
+    if (P === '/api/config' && M === 'POST') {
+      const b = await body(req); const c = { ...CFG.raw, ...(b.roots ? { roots: b.roots.map(r => ({ path: r.path, type: r.type === 'project' ? 'project' : 'folder' })) } : {}), ...(b.workers ? { workers: +b.workers } : {}) };
+      writeJSON(CONFIG, c); CFG = loadConfig(); watchRoots(); await rescan(); broadcast('projects', {}); return send(res, 200, { roots: CFG.roots, workers: CFG.workers });
+    }
+    if (P === '/api/config') return send(res, 200, { roots: CFG.roots, workspace: CFG.workspace, workers: CFG.workers, port: CFG.port });
+    if (P === '/api/jobs' && M === 'GET') return send(res, 200, jobs.map(jobView));
+    if (P === '/api/render' && M === 'POST') {
+      const b = await body(req), p = find(b.id); if (!p) return send(res, 404, { error: 'no such project' });
+      if (!['page', 'frames'].includes(p.kind)) return send(res, 400, { error: 'this project is already a video' });
+      const j = { id: Math.random().toString(36).slice(2, 10), project: p.id, name: p.name, from: +b.from || 0, to: b.to != null ? +b.to : null, state: 'queued', progress: null, at: Date.now() };
+      jobs.unshift(j); broadcast('jobs', jobs.map(jobView)); pump(); return send(res, 200, jobView(j));
+    }
+    let m;
+    if ((m = /^\/api\/jobs\/(\w+)\/cancel$/.exec(P)) && M === 'POST') {
+      const j = jobs.find(x => x.id === m[1]); if (!j) return send(res, 404, {});
+      if (j.state === 'queued') j.state = 'cancelled'; else if (j.state === 'running') j.ctrl.abort();
+      broadcast('jobs', jobs.map(jobView)); return send(res, 200, jobView(j));
+    }
+    if ((m = /^\/api\/project\/(\w+)(\/.*)?$/.exec(P))) {
+      if (!find(m[1])) await rescan();
+      const p = find(m[1]), sub = m[2] || ''; if (!p) return send(res, 404, { error: 'no such project' });
+      if (sub === '' && M === 'GET') {
+        let words = []; if (p.words) words = normWords(readJSON(path.join(p.dir, p.words), []));
+        return send(res, 200, { ...pub(p), words, notes: notesOf(p) });
+      }
+      if (sub === '/peaks') return send(res, 200, await peaks(p) || { v: [] });
+      if (sub === '/detected' && M === 'POST') { // the page told the player its size/length: remember it for renders
+        if (p.loose) return send(res, 200, {});
+        const b = await body(req), f = path.join(p.dir, '.studio', 'detected.json'), old = readJSON(f, {}) || {};
+        const nw = { width: +b.width || old.width, height: +b.height || old.height, fps: +b.fps || old.fps, dur: +b.dur || old.dur };
+        if (JSON.stringify(nw) !== JSON.stringify(old)) { writeJSON(f, nw); await rescan(); }
+        return send(res, 200, nw);
+      }
+      if (sub === '/poster' && M === 'POST') { // a frame grabbed by the player, used as the library card picture
+        const b = await body(req), mm = /^data:image\/jpeg;base64,(.+)$/.exec(b.image || ''); if (!mm) return send(res, 400, {});
+        const f = p.loose ? path.join(p.dir, '.studio', 'poster-' + p.id + '.jpg') : path.join(p.dir, '.studio', 'poster.jpg');
+        fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, Buffer.from(mm[1], 'base64')); return send(res, 200, {});
+      }
+      if (sub === '/status' && M === 'POST') {
+        if (p.loose) return send(res, 400, { error: 'loose files have no status' });
+        const b = await body(req), f = path.join(p.dir, 'studio.json'), c = readJSON(f, {}) || {}; c.status = String(b.status || 'draft'); writeJSON(f, c); await rescan(); broadcast('projects', {}); return send(res, 200, { status: c.status });
+      }
+      if (sub === '/notes' && M === 'POST') {
+        const b = await body(req), notes = notesOf(p), id = Math.random().toString(36).slice(2, 9);
+        const n = { id, t: +b.t || 0, t2: b.t2 != null ? +b.t2 : null, text: String(b.text || '').slice(0, 4000), x: b.x ?? null, y: b.y ?? null, marks: b.marks || null, status: 'open', author: 'you', at: Date.now(), replies: [] };
+        const img = saveImage(p, id, b.image); if (img) n.image = img;
+        notes.push(n); saveNotes(p, notes); return send(res, 200, n);
+      }
+      if ((m = /^\/notes\/(\w+)$/.exec(sub))) {
+        const notes = notesOf(p), i = notes.findIndex(n => n.id === m[1]); if (i < 0) return send(res, 404, {});
+        if (M === 'DELETE') { const [n] = notes.splice(i, 1); if (n.image) fs.rm(n.image, { force: true }, () => { }); saveNotes(p, notes); return send(res, 200, {}); }
+        const b = await body(req), n = notes[i];
+        if (b.text != null) n.text = String(b.text); if (b.status) n.status = String(b.status);
+        if (b.reply) n.replies.push({ by: b.by || 'claude', text: String(b.reply), at: Date.now() });
+        saveNotes(p, notes); return send(res, 200, n);
+      }
+      if (sub === '/send' && M === 'POST') { // mark open notes as sent to Claude and return the hand-off text
+        const notes = notesOf(p), open = notes.filter(n => n.status === 'open'); open.forEach(n => n.status = 'sent'); saveNotes(p, notes);
+        return send(res, 200, { count: open.length, prompt: handoff(p, open) });
+      }
+    }
+    if (P === '/api/reveal' && M === 'POST') {
+      const b = await body(req), f = path.resolve(String(b.file || ''));
+      if (!projects.some(p => isInside(f, p.dir)) || !fs.existsSync(f)) return send(res, 400, { error: 'not a project file' });
+      if (process.platform === 'win32') spawn('explorer.exe', ['/select,', f], { detached: true, stdio: 'ignore' }).unref();
+      else spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [process.platform === 'darwin' ? '-R' : path.dirname(f), ...(process.platform === 'darwin' ? [f] : [])], { detached: true, stdio: 'ignore' }).unref();
+      return send(res, 200, {});
+    }
+    if (P.startsWith('/api/')) return send(res, 404, { error: 'unknown api' });
+
+    // workspace files (pages, their shared engines, audio, renders): /w/<path inside the workspace>
+    if (P.startsWith('/w/')) { const f = path.join(CFG.workspace, P.slice(3)); if (!isInside(f, CFG.workspace) || /[\\/]\.studio[\\/]notes/.test(f)) { res.writeHead(403); return res.end(); } return serveFile(req, res, f); }
+    // projects outside the workspace: /f/<id>/<path inside the project>
+    if ((m = /^\/f\/(\w+)\/(.*)$/.exec(P))) { const p = find(m[1]); const f = p && path.join(p.dir, m[2]); if (!p || !isInside(f, p.dir)) { res.writeHead(404); return res.end(); } return serveFile(req, res, f); }
+    // the app itself
+    const f = path.join(UI, P === '/' ? 'index.html' : P);
+    if (!isInside(f, UI) || !fs.existsSync(f)) return serveFile(req, res, path.join(UI, 'index.html'));
+    return serveFile(req, res, f);
+  } catch (e) { send(res, 500, { error: e.message }); }
+});
+
+// the text handed to Claude: everything it needs to act on the notes without opening the studio
+export function handoff(p, notes) {
+  const ts = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+  return [`Studio notes for "${p.name}" (${p.kind}, folder: ${p.dir})`, '',
+    ...notes.map((n, i) => `${i + 1}. [${ts(n.t)}${n.t2 != null ? '–' + ts(n.t2) : ''}${n.x != null ? ` · at ${Math.round(n.x * 100)}%,${Math.round(n.y * 100)}% of the frame` : ''}] ${n.text}${n.image ? `\n   frame: ${n.image}` : ''}`),
+    '', 'Fix these in the project code only (no render). When done, reply to each note through the studio tools (studio_note_reply) and set it to "fixed".'].join('\n');
+}
+
+await rescan();
+server.listen(CFG.port, '127.0.0.1', () => { console.log(`Written as Code Studio → http://127.0.0.1:${CFG.port}  (${projects.length} projects)`); watchRoots(); });
+server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Port ${CFG.port} is busy — the studio is probably already running.` : e.message); process.exit(1); });

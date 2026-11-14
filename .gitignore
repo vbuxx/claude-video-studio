@@ -1,0 +1,10 @@
+# studio data per video (notes, frame pictures, posters, waveforms)
+.studio/
+# rendered videos
+renders/
+.chunks-*/
+# local settings
+studio/config.json
+node_modules/
+.DS_Store
+Thumbs.db
