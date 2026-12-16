@@ -3,6 +3,7 @@
 //   node studio/server.js            → http://127.0.0.1:7800
 // Config: studio/config.json { "port": 7800, "workspace": "..", "roots": [{ "path": "videos", "type": "folder" }] }
 import { watchProjects } from './lib/watch.js';
+import {assets,missing,fileFor,importAsset,mapStyle,createProject,assign,storyboard} from './lib/collection.js';
 import {registry, store} from './lib/drift.js';
 import { manager } from './lib/agents/manager.js';
 import { detect } from './lib/agents/providers.js';
@@ -158,6 +159,20 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' }); res.write(': hi\n\n');
       clients.add(res); req.on('close', () => clients.delete(res)); return;
     }
+    if(P==='/api/projects'&&M==='POST'){
+      if(!trustedUI)return send(res,403,{error:'Editor session required'});
+      const b=await body(req);
+      let source;
+      if(b.source){
+        const p=find(b.source);
+        if(!p)return send(res,404,{error:'Proyek tidak ditemukan.'});
+        source={dir:p.dir,...drift(p)};
+        if(source.revision.id!==b.baseRevision)return send(res,409,{error:'Muat ulang revisi.'});
+      }
+      const dir=createProject(CFG.roots.find(r=>r.type!=='project')?.path,b,catalog.styles,source);
+      await rescan();broadcast('projects',{});
+      return send(res,201,{id:projects.find(x=>x.dir===dir).id});
+    }
     if (P === '/api/styles') return send(res,200,{styles:[...catalog.styles.values()],errors:catalog.errors});
     if (P === '/api/projects') { if (url.searchParams.has('rescan') || Date.now() - scannedAt > 60000) await rescan(); return send(res, 200, { projects: projects.filter(p=>!grant||p.id===grant.project).map(pub), ...(!grant?{roots:CFG.roots,workspace:CFG.workspace}:{}) }); }
     if (P === '/api/config' && M === 'POST') {
@@ -171,7 +186,12 @@ const server = http.createServer(async (req, res) => {
       if (!['page', 'frames'].includes(p.kind)) return send(res, 400, { error: 'this project is already a video' });
       const j = { id: Math.random().toString(36).slice(2, 10), project: p.id, name: p.name, from: +b.from || 0, to: b.to != null ? +b.to : null, state: 'queued', progress: null, at: Date.now() };
       if(grant || (p.cfg.drift && !trustedUI))mcpGrant(req,p,'render');
-      if (p.cfg.drift) j.snapshot=inRevision(p,drift(p,b.revision).revision);
+      if(p.cfg.drift){
+        const {revision}=drift(p,b.revision);
+        if(!revision.data.scenes.length)return send(res,422,{error:'Buat storyboard dulu.'});
+        if(missing(revision.data,assets(p.dir)).length)return send(res,422,{error:'Karakter hilang. Tautkan ulang melalui Aset.'});
+        j.snapshot=inRevision(p,revision);
+      }
       jobs.unshift(j); broadcast('jobs', jobs.map(jobView)); pump(); return send(res, 200, jobView(j));
     }
     let m;
@@ -184,6 +204,29 @@ const server = http.createServer(async (req, res) => {
     if ((m = /^\/api\/project\/(\w+)(\/.*)?$/.exec(P))) {
       if (!find(m[1])) await rescan();
       const p = find(m[1]), sub = m[2] || ''; if (!p) return send(res, 404, { error: 'no such project' });
+      if(p.cfg.drift && sub.startsWith('/assets/') && M==='GET')
+        return serveFile(req,res,fileFor(p.dir,sub.slice(8)));
+      if(p.cfg.drift && sub==='/assets' && M==='GET')return send(res,200,assets(p.dir));
+      if(['/assets','/assign','/style','/starter'].includes(sub)&&M==='POST'){
+        if(!trustedUI)return send(res,403,{error:'Editor session required'});
+        const b=await body(req);
+        const {revision}=drift(p);
+        if(agentFor(p).locked())return send(res,409,{error:'Selesaikan usulan agen lebih dulu.'});
+        if(b.baseRevision!==revision.id)return send(res,409,{error:'Muat ulang revisi.'});
+        if(sub==='/assets')return send(res,200,importAsset(p.dir,b));
+        let data;
+        if(sub==='/style'){
+          const draft=mapStyle(revision.data,b.style,assets(p.dir),catalog.styles);
+          if(draft.conflicts.length && JSON.stringify(b.accept)!==JSON.stringify(draft.conflicts))
+            return send(res,409,{error:'Setujui penggantian karakter yang hilang.'});
+          data=draft.data;
+        }else if(sub==='/starter'){
+          if(revision.data.scenes.length)return send(res,409,{error:'Episode sudah diisi.'});
+          data=storyboard(revision.data,b.topic,catalog.styles,p.dir);
+        }else data=assign(revision.data,p.dir,b);
+        const rev=store(p.dir,catalog.styles).approve({baseRevision:revision.id,data});
+        return send(res,200,{id:rev.id});
+      }
       if (sub === '/runs') {
         drift(p);
         if(req.headers['x-drift-session']!==session || (M!=='GET'&&!trustedUI))return send(res,403,{error:'Sesi tidak valid. Muat ulang.'});
@@ -194,6 +237,10 @@ const server = http.createServer(async (req, res) => {
       if (sub === '/drift' && M === 'GET'){
         const data=drift(p,url.searchParams.get('revision'));
         if(url.searchParams.has('proposal'))data.revision=agentFor(p).preview(url.searchParams.get('proposal'));
+        if(url.searchParams.has('style')){
+          const draft=mapStyle(data.revision.data,catalog.styles.get(url.searchParams.get('style')),assets(p.dir),catalog.styles);
+          return send(res,200,{...draft,revision:{...data.revision,data:draft.data}});
+        }
         return send(res,200,data);
       }
       if (sub === '/drift' && M === 'POST') {
@@ -208,7 +255,7 @@ const server = http.createServer(async (req, res) => {
         let words = []; if (p.words) words = normWords(readJSON(path.join(p.dir, p.words), []));
         if (p.cfg.drift) {
           const state=drift(p);
-          return send(res,200,{...pub(inRevision(p,state.revision)),...state,words,notes:notesOf(p)});
+          return send(res,200,{...pub(inRevision(p,state.revision)),...state,missing:missing(state.revision.data,assets(p.dir)),words,notes:notesOf(p)});
         }
         return send(res, 200, { ...pub(p), words, notes: notesOf(p) });
       }

@@ -183,3 +183,31 @@ main { overflow: auto; min-height: 0; }
 .proposal-tag {position:absolute;top:14px;left:14px;background:var(--acc);color:var(--acc-ink);padding:5px 8px;border-radius:5px;font:700 11px var(--mono)}
 .stage:has(.comparing) .pin {display:none}
 .to-agent {color:var(--acc);font-size:12px}
+
+/* Local style collection and project tools */
+.gallery {margin:auto;max-width:1200px}
+.style-grid {display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(246px,1fr));align-items:start;margin-top:22px}
+.style-grid article,.collection {padding:18px;background:var(--card);border:1px solid var(--line2);border-radius:15px;color:var(--text)}
+.style-grid video {display:block;width:100%;height:clamp(300px,46vh,550px);background:#050507;border-radius:8px;object-fit:contain}
+.style-grid h2 {font-size:20px;margin:15px 0 3px}
+.style-grid small,.collection small {display:block;color:#b1b2ba;font:12px/1.5 var(--mono)}
+.style-grid .acc {margin:15px 0;width:100%}
+.style-grid summary {cursor:pointer;color:#c6c6cb}
+.style-grid .swatches {margin:15px 0}
+.collection {width:min(580px,92vw);max-height:90vh;padding:22px}
+.collection::backdrop {background:#040409c9}
+.collection header,.collection footer,.pick,.asset-list article {display:flex;align-items:center;gap:12px}
+.collection header,.collection footer {justify-content:space-between}
+.collection header {font-size:19px}
+.collection>*,.collection section>* {margin:12px 0}
+.collection label {display:block}
+.collection :is(input:not([type=checkbox]),select) {display:block;width:100%;margin:7px 0}
+.collection input[type=range] {accent-color:var(--acc)}
+.collection .pair {display:grid;grid-template-columns:1fr 1fr;gap:12px;text-align:center}
+.pair iframe {border:none;display:block;aspect-ratio:9/16;width:100%;margin:6px auto;max-width:25vh}
+.asset-list article {border-top:1px solid var(--line);padding-top:12px;flex-wrap:wrap}
+.asset-list article div {flex:1;overflow-wrap:anywhere}
+.collection img {width:56px;height:65px;object-fit:contain;background:#333;border-radius:5px}
+.collection label.pick {display:flex}
+.warning {color:var(--yellow)}
+.rv-head .title {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

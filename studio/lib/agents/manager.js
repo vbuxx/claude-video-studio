@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {readJSON,writeJSON} from '../util.js';
+import {assets} from '../collection.js';
 import {store} from '../drift.js';
 import {providers,detect,execute} from './providers.js';
 import {context,parseAnswer,proposal,promptFor,requireValue} from './contract.js';
@@ -70,6 +71,7 @@ export function manager(dir,styles,{inspect=detect,launch=execute,notify=()=>{},
     requireValue(Object.hasOwn(providers,body.provider),'Agen tidak dikenal.');
     const rev=db.current();
     const ctx=context(rev,styles.get(rev.data.style.id),body,notes);
+    if(body.mode==='story'&&!rev.data.scenes.length)ctx.character=assets(dir).find(a=>!a.missing)?.id;
     const {provider,mode,baseRevision}=body;
     const request={provider,mode,baseRevision,prompt:ctx.instruction,frame:ctx.frame,count:ctx.count,noteId:ctx.note?.id};
     const r={id:randomUUID(),provider,mode,baseRevision,request,started:Date.now(),state:'checking',events:[],
@@ -103,6 +105,7 @@ export function manager(dir,styles,{inspect=detect,launch=execute,notify=()=>{},
       r.answer={cards:b.cards};r.candidate=next;save();return state();
     }
     requireValue(b.action==='apply','Aksi tidak dikenal.');
+    if(r.mode==='story'&&r.candidate.scenes.some(s=>s.action==='symbol'))requireValue(b.acceptSymbol===true,'Setujui visual simbolis dulu.');
     const rev=db.approve({provider:r.provider,id:r.id,baseRevision:r.baseRevision,data:r.candidate,
       brief:r.mode==='story'?r.context.instruction:base.brief});
     r.result=rev.id;end(r,'applied');return state();

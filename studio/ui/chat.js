@@ -1,12 +1,12 @@
 const statusText={ready:'Siap',missing:'Tidak terpasang',login:'Perlu login',failed:'Gagal',unknown:'Status belum diketahui'};
 const states={checking:'Memeriksa CLI',running:'Menyusun usulan',validating:'Validasi',review:'Siap ditinjau',applied:'Diterapkan',rejected:'Ditolak',failed:'Gagal',interrupted:'Terputus',cancelled:'Dibatalkan',conflict:'Konflik'};
-const actionNames={station:'Stasiun',heat:'Ketel',push:'Piston',ride:'Perjalanan'};
+const actionNames={sort:'Kirim surat',deliver:'Surat tiba',symbol:'Simbol abstrak',station:'Stasiun',heat:'Ketel',push:'Piston',ride:'Perjalanan'};
 
 export function createChat({h,api,p,P,editor,bus,toast,reopen,showChat}){
   const path='project/'+p.id+'/runs';
   const root=h('section',{class:'agent-chat'});
   const key='agent-'+p.id;
-  let agents=[],selected=localStorage.getItem(key),state={runs:[]},mode='edit',note=null;
+  let agents=[],selected=localStorage.getItem(key),state={runs:[]},mode=p.revision.data.scenes.length?'edit':'story',note=null;
   let submitting=false,preview=null,showing=false,disposed=false,checking=false,seq=0,dirty=false;
   const button=(label,fn,cls='')=>h('button',{class:cls,onclick:fn},label);
   const input=h('textarea',{rows:4,maxlength:3000,'aria-label':'Instruksi'});
@@ -77,6 +77,7 @@ export function createChat({h,api,p,P,editor,bus,toast,reopen,showChat}){
     checking=true;render();
     try{
       agents=await api('agents');
+      if(!locked() && agents.some(a=>a.state==='ready') && !agents.some(a=>a.id===selected&&a.state==='ready'))selected=agents.find(a=>a.state==='ready').id;
       if(!selected)selected=(agents.find(a=>a.state==='ready')||agents[0])?.id;
     }catch(e){toast(e.message,true);}
     finally{checking=false;render();}
@@ -91,6 +92,7 @@ export function createChat({h,api,p,P,editor,bus,toast,reopen,showChat}){
       if(action==='apply' && result.current.state==='applied'){
         hide();reopen();return true;
       }
+      if(!locked()&&agents.find(a=>a.id===selected)?.state!=='ready')selected=agents.find(a=>a.state==='ready')?.id||selected;
       if(['start','retry','reject','cancel'].includes(action)){input.value='';note=null;}
       dirty=false;hide();render();
       if(action==='start'||action==='retry')refresh();
@@ -149,7 +151,7 @@ export function createChat({h,api,p,P,editor,bus,toast,reopen,showChat}){
     const info=agents.find(a=>a.id===selected);
     const select=h('select',{'aria-label':'Agen',disabled:active||checking,onchange:e=>{
       selected=e.target.value;localStorage.setItem(key,selected);render();
-    }},agents.map(a=>h('option',{value:a.id,selected:a.id===selected},a.label+' · '+statusText[a.state])));
+    }},agents.filter(a=>a.state!=='missing'||a.id===selected||!agents.some(b=>b.state==='ready')).map(a=>h('option',{value:a.id,selected:a.id===selected},a.label+' · '+statusText[a.state])));
     const history=h('details',{class:'run-history'},h('summary',{},'Riwayat · '+state.runs.length),
       state.runs.slice().reverse().map(x=>h('div',{},h('b',{},name(x.provider)+' · '+states[x.state]),
         h('p',{},x.summary),h('small',{},x.baseRevision.slice(0,10)+' → '+(x.result?.slice(0,10)||'—')))));
@@ -160,7 +162,10 @@ export function createChat({h,api,p,P,editor,bus,toast,reopen,showChat}){
       if(r.state!=='review'){
         root.append(caption,button('Batalkan',()=>post('cancel')));progress();return;
       }
-      const apply=button('Terapkan',()=>post('apply'),'acc');
+      const symbolic=r.answer.cards?.some(c=>c.action==='symbol');
+      const apply=button('Terapkan',()=>{
+        if(!symbolic||confirm('Topik di luar paket. Gunakan diagram simbolis untuk adegan bertanda Simbol abstrak?'))post('apply',{acceptSymbol:!!symbolic});
+      },'acc');
       const view=button(showing?'Lihat sebelum':'Lihat usulan',compare);
       if(r.mode==='story')root.append(board(r,apply,view));
       else{
@@ -181,11 +186,11 @@ export function createChat({h,api,p,P,editor,bus,toast,reopen,showChat}){
       if(r.state!=='conflict')root.append(button('Coba lagi · '+name(r.provider),()=>post('retry')));
     }
     if(!checking&&info?.state!=='ready')root.append(h('p',{},'Periksa instalasi dan jalankan '+(info?.login||'login')+' di Terminal, lalu cek CLI.'));
-    input.placeholder=mode==='edit'?'Misalnya, ubah caption menjadi “Uap mendorong piston”.':'Tulis naskah atau poin cerita kereta uap…';
-    root.append(h('div',{class:'agent-row modes'},...['edit','story'].map(k=>button(k==='story'?'Storyboard':'Revisi',()=>{
+    input.placeholder=mode==='edit'?'Misalnya, ubah caption menjadi “Uap mendorong piston”.':'Tulis brief kereta, pengiriman surat atau topik lain…';
+    root.append(h('div',{class:'agent-row modes'},...(p.revision.data.scenes.length?['edit','story']:['story']).map(k=>button(k==='story'?'Storyboard':'Revisi',()=>{
       note=null;mode=k;input.value='';render();
     },mode===k?'selected':''))),target);
-    if(mode==='story')root.append(count,h('small',{},'Station, ketel, piston dan kereta berjalan. Total durasi mengikuti proyek.'));
+    if(mode==='story')root.append(count,h('small',{},'Kereta & pos tersedia. Topik lain memakai simbol abstrak setelah persetujuan.'));
     if(note)root.append(button('Lepas pin ×',()=>{note=null;render();}));
     const start=button(mode==='story'?'Buat storyboard':'Kirim revisi',send,'acc');
     start.disabled=checking||info?.state!=='ready';

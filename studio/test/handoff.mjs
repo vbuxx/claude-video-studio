@@ -15,8 +15,16 @@ const cwd=fs.mkdtempSync(path.resolve(process.argv[3],'trial-'));
 console.log('Workspace',cwd);
 const copy=(src,dest)=>fs.cpSync(path.join(root,src),path.join(cwd,dest),{recursive:true,filter:f=>!['.studio','renders','config.json','node_modules'].includes(path.basename(f))});
 copy('studio','studio');
+const solo=process.argv.includes('--solo');
 const directions=process.argv.includes('--reverse-only')?['claude']:process.argv.includes('--forward-only')?['codex']:['codex','claude'];
 for(const a of directions)copy('videos/kereta-uap','videos/'+a);
+if(solo){
+  assert.equal(directions.length,1);
+  const p=path.join(cwd,'videos',directions[0],'project.json');
+  const data=JSON.parse(fs.readFileSync(p));
+  data.style.id=directions[0]==='codex'?'low-poly-diorama':'technical-blueprint';
+  fs.writeFileSync(p,JSON.stringify(data));
+}
 const port=28000+process.pid%5000,url='http://127.0.0.1:'+port;
 const server=spawn(process.execPath,['studio/server.js'],{cwd,env:{...process.env,STUDIO_PORT:String(port)},stdio:['ignore','pipe','inherit']});
 const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
@@ -30,13 +38,14 @@ try{
   session=(await api('session')).session;
   const agents=await api('agents');
   console.log(agents);
-  assert(agents.every(a=>a.state==='ready'));
+  if(solo){assert.deepEqual(agents.filter(a=>a.state==='ready').map(a=>a.id),directions);assert(agents.some(a=>a.state==='missing'));}
+  else assert(agents.every(a=>a.state==='ready'));
   const projects=(await api('projects')).projects;
   browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']});
   const page=await browser.newPage();
   const renders=[];
   for(const first of directions){
-    const second=first==='codex'?'claude':'codex';
+    const second=solo?first:first==='codex'?'claude':'codex';
     const name=first+'-to-'+second;
     const project=projects.find(p=>p.pageUrl.includes('/'+first+'/'));
     const endpoint='project/'+project.id;
@@ -53,7 +62,7 @@ try{
       record.runs.push({provider:r.provider,base:r.baseRevision,elapsedMs:Date.now()-r.started,events:r.events,answer:r.answer});
       save();return r;
     }
-    const brief='Kereta uap untuk anak sekolah. Buat empat adegan sesuai urutan station, heat, push, ride. Masing-masing tepat 120 frame. Jelaskan hubungan api, uap, piston dan roda.';
+    const brief=solo&&first==='claude'?'Bagaimana surat berpindah kota? Gunakan urutan station, sort, ride, deliver. Masing-masing 120 frame.':'Kereta uap untuk anak sekolah. Buat empat adegan sesuai urutan station, heat, push, ride. Masing-masing tepat 120 frame. Jelaskan hubungan api, uap, piston dan roda.';
     const story=await ask({mode:'story',count:4,provider:first,baseRevision:'initial',prompt:brief});
     await runs({action:'apply',id:story.id});
     const before=await api(endpoint);
@@ -96,7 +105,7 @@ try{
   await browser.close();
   for(const {project,record,save} of renders){
     const started=Date.now();
-    const job=await api('render',{id:project.id,revision:record.revision});
+    const job=await api('render',{id:project.id,revision:record.revision,...(solo?{to:1}:{})});
     console.log(record.name,'rendering');
     for(let i=0;i<600;i++){
       await sleep(2000);
@@ -107,7 +116,7 @@ try{
       fs.copyFileSync(state.out,out);
       record.renderMs=Date.now()-started;
       record.media=JSON.parse(execFileSync('ffprobe',['-v','error','-show_entries','stream=width,height,r_frame_rate,nb_frames,codec_name,duration','-of','json',out])).streams[0];
-      assert.equal(record.media.nb_frames,'480');
+      assert.equal(record.media.nb_frames,solo?'30':'480');
       save();console.log(record.name,record.media,record.renderMs);break;
     }
     assert(record.media);

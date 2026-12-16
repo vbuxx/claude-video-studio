@@ -1,9 +1,51 @@
 {
-  "id":"illustrated-history", "version":"1.0.0", "runtime":1,
-  "title":"Illustrated History", "preview":"preview.mp4", "license":"MIT",
-  "components":["train","driver","platform","boiler","piston","forest","track"],
-  "tokens":{"ink":"#172632","brass":"#ffbd57","red":"#cd422e","teal":"#20666c","paper":"#fff2cf"},
-  "assets":[{"id":"conductor","file":"driver.svg","source":"Original vector illustration for Drift","license":"MIT"}],
-  "font":"Georgia, serif",
-  "guide":"One clear action per shot. Keep the conductor facing the camera. Use warm brass, dark ink outlines and slow dolly moves. Reserve the lower fifth for captions."
+  "id": "illustrated-history",
+  "version": "1.0.0",
+  "runtime": 1,
+  "title": "Illustrated History",
+  "preview": "preview.mp4",
+  "license": "MIT",
+  "components": [
+    "train",
+    "driver",
+    "platform",
+    "boiler",
+    "piston",
+    "forest",
+    "track",
+    "letter",
+    "postbox",
+    "house",
+    "symbol"
+  ],
+  "tokens": {
+    "ink": "#172632",
+    "brass": "#ffbd57",
+    "red": "#cd422e",
+    "teal": "#20666c",
+    "paper": "#fff2cf"
+  },
+  "assets": [
+    {
+      "id": "conductor",
+      "file": "driver.svg",
+      "source": "Original vector illustration for Drift",
+      "license": "MIT"
+    }
+  ],
+  "font": "Georgia, serif",
+  "guide": "One clear action per shot. Keep the conductor facing the camera. Use warm brass, dark ink outlines and slow dolly moves. Reserve the lower fifth for captions.",
+  "thumbnail": "poster.jpg",
+  "fallback": "symbol",
+  "parameters": {
+    "scale": [
+      0.7,
+      1.3
+    ],
+    "dolly": [
+      -2,
+      2
+    ]
+  },
+  "motion": "Dolly"
 }

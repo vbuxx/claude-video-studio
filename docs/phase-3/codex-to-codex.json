@@ -1,0 +1,107 @@
+{
+  "name": "codex-to-codex",
+  "agents": [
+    {
+      "id": "codex",
+      "label": "Codex",
+      "login": "codex login",
+      "state": "ready",
+      "version": "codex-cli 0.172.0"
+    },
+    {
+      "id": "claude",
+      "label": "Claude Code",
+      "login": "claude auth login",
+      "state": "missing"
+    }
+  ],
+  "runs": [
+    {
+      "provider": "codex",
+      "base": "initial",
+      "elapsedMs": 11792,
+      "events": [
+        "thread.started",
+        "turn.started",
+        "item.completed",
+        "turn.completed"
+      ],
+      "answer": {
+        "cards": [
+          {
+            "title": "Lokomotif di Stasiun",
+            "caption": "Lokomotif siap berangkat dengan tenaga uap.",
+            "action": "station",
+            "frames": 120
+          },
+          {
+            "title": "Api Memanaskan Air",
+            "caption": "Api memanaskan air di ketel hingga terbentuk uap.",
+            "action": "heat",
+            "frames": 120
+          },
+          {
+            "title": "Uap Mendorong Piston",
+            "caption": "Tekanan uap mendorong piston maju dan mundur.",
+            "action": "push",
+            "frames": 120
+          },
+          {
+            "title": "Roda Memutar, Kereta Melaju",
+            "caption": "Batang penghubung meneruskan gerak piston ke roda.",
+            "action": "ride",
+            "frames": 120
+          }
+        ]
+      }
+    },
+    {
+      "provider": "codex",
+      "base": "r-cae84e58-ab50-417b-a71c-90bfb095cb0a",
+      "elapsedMs": 8143,
+      "events": [
+        "thread.started",
+        "turn.started",
+        "item.completed",
+        "turn.completed"
+      ],
+      "answer": {
+        "operations": [
+          {
+            "op": "setScale",
+            "sceneId": "s01",
+            "objectId": "train-01",
+            "value": 1.1
+          }
+        ]
+      }
+    }
+  ],
+  "revision": "r-39394ecd-01ed-426f-a806-8141ac2ddc51",
+  "pin": {
+    "objectId": "train-01",
+    "sceneId": "s01",
+    "revision": "r-cae84e58-ab50-417b-a71c-90bfb095cb0a",
+    "frame": 42
+  },
+  "unchangedScenes": [
+    "92e69e61cbf14e8f427f938f14af1a8af90edd2c63965b3a1ce6066bfc20c5ad",
+    "9395db854c546deb1044e26fd01cc8026d316da9488e09280bd425691901ab63",
+    "bcd2c5e01aa9c3bd295ed6d424754abd20eee2569734face7ddd0ff515706ee8"
+  ],
+  "briefHash": "dd59475feb778825c1b51375b7b6d3aafa06da5c97d464170c486214e5f66842",
+  "style": {
+    "id": "low-poly-diorama",
+    "version": "1.0.0"
+  },
+  "onlyChange": "train-01.scale 1 → 1.10",
+  "renderMs": 10089,
+  "media": {
+    "codec_name": "h264",
+    "width": 1080,
+    "height": 1920,
+    "r_frame_rate": "30/1",
+    "duration": "1.000000",
+    "nb_frames": "30"
+  }
+}

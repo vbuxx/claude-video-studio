@@ -76,7 +76,7 @@ test('T09 bad manifests are quarantined while the healthy pack remains usable',t
     fs.writeFileSync(path.join(bad,'manifest.json'),JSON.stringify(data));
     const result=registry(root);
     assert.equal(result.errors.length,1);
-    assert.deepEqual([...result.styles.keys()],['illustrated-history']);
+    assert.deepEqual([...result.styles.keys()],['illustrated-history','low-poly-diorama','technical-blueprint']);
   }
 });
 

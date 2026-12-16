@@ -1,3 +1,4 @@
+import {collection} from './collection.js';
 // Written as Code Studio — browser app. Hash routes: #/ library · #/p/<id> review · #/renders · #/settings
 import { createChat } from './chat.js';
 import { workspace } from './workspace.js';
@@ -42,9 +43,10 @@ let cleanup = null;
 const route = async () => {
   cleanup?.(); cleanup = null; const main = $('#main'); main.innerHTML = '';
   const [, page = '', id] = location.hash.split('/');
-  document.querySelectorAll('.top nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === ({ '': 'lib', p: 'lib', renders: 'renders', settings: 'settings' })[page]));
+  document.querySelectorAll('.top nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === ({ '': 'lib', p: 'lib', styles:'styles', renders: 'renders', settings: 'settings' })[page]));
   try {
     if (page === 'p' && id) cleanup = await reviewPage(main, id);
+    else if(page==='styles')await collection({main,h,api,toast}).gallery();
     else if (page === 'renders') cleanup = rendersPage(main);
     else if (page === 'settings') await settingsPage(main);
     else cleanup = await libraryPage(main);
@@ -183,6 +185,7 @@ async function reviewPage(main, id) {
     if (pin && (!editor||editor.frame()===pin.frame)) put(pin.x, pin.y, '', '+');
   };
   stage.addEventListener('click', async e => {
+    if(editor&&!p.revision.data.scenes.length)return;
     if(chat?.comparing())return toast('Kembali ke versi awal untuk memasang pin.');
     const fr = P.frame.getBoundingClientRect(); const x = (e.clientX - fr.left) / fr.width, y = (e.clientY - fr.top) / fr.height;
     if (x < 0 || x > 1 || y < 0 || y > 1) return;
@@ -212,6 +215,7 @@ async function reviewPage(main, id) {
 
   // render
   const startRender = async () => {
+    if(editor&&!p.revision.data.scenes.length)return;
     if(chat?.comparing())return toast('Terapkan usulan sebelum render.');
     const r = P.range; const label = r ? `the range ${short(r[0])}–${short(r[1])}` : 'the whole video';
     try { await api('render', { body: { id, revision:p.revision?.id, from: r ? r[0] : 0, to: r ? r[1] : null } }); toast(`Rendering ${label} — see Renders`); } catch (e) { toast(e.message, true); }
@@ -221,6 +225,7 @@ async function reviewPage(main, id) {
 
   // keys
   const onKey = e => {
+    if (main.querySelector('dialog[open]'))return;
     if (e.target.matches('input, textarea, select')||e.target.closest('.agent-chat')) return;
     const k = e.key;
     if (k === ' ') { e.preventDefault(); P.toggle(); }
@@ -240,6 +245,7 @@ async function reviewPage(main, id) {
     go:t=>{P.pause();P.range=null;tl.setRange(null);P.seek(t);},
     reopen:()=>{sessionStorage.setItem('resume-'+id,String(P.t));route();}
   });
+  if(editor)collection({main,h,api,toast}).actions({head,p,editor,P,reopen:()=>{sessionStorage.setItem('resume-'+id,String(P.t));route();}});
   if(editor)chat=createChat({h,api,p,P,editor,bus,toast,
     reopen:()=>{ sessionStorage.setItem('resume-'+id,String(P.t));route(); },
     showChat:()=>{tab='chat';drawSide();}

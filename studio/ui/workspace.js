@@ -15,7 +15,7 @@ export function workspace({p, P, h, api, toast, reopen, go}){
   text.addEventListener('focus',()=>P.pause());
   const update=()=>{
     const next=scene();
-    if(active===next)return;
+    if(!next||active===next)return;
     active=next;
     text.value=drafts.get(active.id)??active.caption;
     label.textContent='CAPTION  /  '+active.id.toUpperCase();
@@ -42,6 +42,14 @@ export function workspace({p, P, h, api, toast, reopen, go}){
       h('button',{class:'acc',onclick:()=>save()},'Simpan revisi'),
       h('button',{disabled:!revision.undoTarget,onclick:()=>save(true)},'Urungkan'),
       h('small',{},'REV  ·  '+revision.id.slice(0,10))));
+  if(!shots.length){
+    rail.querySelector('.caption-editor').hidden=true;
+    rail.append(h('p',{},'Tulis brief di Chat atau mulai dari contoh.'),
+      ...['train','mail'].map(topic=>h('button',{onclick:async()=>{
+        try{await api('project/'+p.id+'/starter',{body:{baseRevision:revision.id,topic}});reopen();}
+        catch(e){toast(e.message,true);}
+      }},topic==='train'?'Contoh kereta':'Contoh surat')));
+  }
   update();
   return {rail,update,frame,scene,dirty:()=>shots.some(s=>drafts.has(s.id)&&drafts.get(s.id)!==s.caption)};
 }

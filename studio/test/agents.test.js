@@ -107,3 +107,15 @@ test('Interrupted runs, malformed JSON, signed-out CLI, stale and cross-project 
   db.commit({baseRevision:'initial',operations:[operation]});
   assert.equal(m.action({action:'apply',id}).current.state,'conflict');
 });
+
+test('T29 symbolic storyboard needs explicit consent even with a single agent',async t=>{
+  const {dir,db}=setup(t);
+  const m=manager(dir,styles,{inspect,launch:async()=>JSON.stringify({cards:cards.map(c=>({...c,action:'symbol'}))})});
+  const {current:{id}}=m.action({...edit,mode:'story',prompt:'Siklus air',count:4},[]);
+  await sleep(20);
+  assert.equal(m.state().current.state,'review');
+  assert.throws(()=>m.action({action:'apply',id}),/simbolis/);
+  assert.equal(db.current().id,'initial');
+  m.action({action:'apply',id,acceptSymbol:true});
+  assert(db.current().data.scenes.every(s=>s.action==='symbol'));
+});

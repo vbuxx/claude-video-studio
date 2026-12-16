@@ -26,6 +26,8 @@ const run=(key,name,args={})=>{
 };
 try{
   await once(child.stdout,'data');
+  // Synchronous CLI calls can outlive the server's idle connection timeout.
+  const fetch=(url,opts={})=>globalThis.fetch(url,{...opts,headers:{...opts.headers,connection:'close'}});
   const {session}=await (await fetch(origin+'/api/session')).json();
   const send=(route,body,headers={})=>fetch(origin+route,{method:'POST',body:JSON.stringify(body),
     headers:{'content-type':'application/json',origin,'x-drift-session':session,...headers}});

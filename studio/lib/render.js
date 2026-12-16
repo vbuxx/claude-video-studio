@@ -70,7 +70,7 @@ export async function renderProject(p, { baseUrl, from = 0, to, workers = 3, onP
   if (!(end > from)) throw new Error('unknown length: set "dur" in studio.json or open the live preview once');
   const outDir = path.join(p.dir, 'renders'); fs.mkdirSync(outDir, { recursive: true });
   const part = from > 0 || (to && to < p.dur) ? `-${from.toFixed(1)}-${end.toFixed(1)}s` : '';
-  const out = path.join(outDir, `${p.name}${part}-${stamp}.mp4`);
+  const out = path.join(outDir, `${p.name.replace(/[\\/]/g,'-')}${part}-${stamp}.mp4`);
   const audio = p.audio ? path.join(p.dir, p.audio) : null;
   const audioArgs = audio ? ['-ss', String(from), '-t', String(end - from), '-i', audio] : [];
   const mux = audio ? ['-map', '0:v', '-map', '1:a', '-c:a', 'aac', '-b:a', '192k', '-shortest'] : [];

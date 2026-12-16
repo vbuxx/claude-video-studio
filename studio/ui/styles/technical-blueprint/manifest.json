@@ -1,0 +1,51 @@
+{
+  "id": "technical-blueprint",
+  "version": "1.0.0",
+  "runtime": 1,
+  "title": "Technical Blueprint",
+  "preview": "preview.mp4",
+  "license": "MIT",
+  "components": [
+    "train",
+    "driver",
+    "platform",
+    "boiler",
+    "piston",
+    "forest",
+    "track",
+    "letter",
+    "postbox",
+    "house",
+    "symbol"
+  ],
+  "tokens": {
+    "ink": "#d2f5ff",
+    "brass": "#ffce64",
+    "red": "#ffa34f",
+    "teal": "#4bdde7",
+    "paper": "#062445"
+  },
+  "assets": [
+    {
+      "id": "conductor",
+      "file": "driver.svg",
+      "source": "Original vector illustration for Drift",
+      "license": "MIT"
+    }
+  ],
+  "font": "monospace",
+  "guide": "Gunakan proyeksi ortografis, grid dan garis ukur. Sisakan ruang di atas objek untuk label bagian.",
+  "thumbnail": "poster.jpg",
+  "fallback": "symbol",
+  "parameters": {
+    "scale": [
+      0.7,
+      1.3
+    ],
+    "dolly": [
+      -2,
+      2
+    ]
+  },
+  "motion": "Ortografis"
+}

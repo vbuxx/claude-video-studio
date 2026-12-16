@@ -1,27 +1,40 @@
 import * as T from './vendor/three.js';
-import { createWorld } from './styles/illustrated-history/world.js';
+import { createWorld } from './world.js';
 
 const canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d');
 const renderer=new T.WebGLRenderer({alpha:true,antialias:true});
-renderer.setSize(1080,1920,false);
+const demo=location.search.includes('demo=1');
+renderer.setSize(demo?360:1080,demo?640:1920,false);
 renderer.setClearColor(0x000000,0);
-const camera=new T.PerspectiveCamera(48,9/16,.1,100);
+
 const ray=new T.Raycaster();
 const params=new URLSearchParams(location.search);
 const key=params.get('project');
-const response=await fetch('/api/project/'+key+'/drift?revision='+encodeURIComponent(params.get('revision')||'initial')+(params.has('proposal')?'&proposal='+encodeURIComponent(params.get('proposal')):''));
+const response=await fetch('/api/project/'+key+'/drift?revision='+encodeURIComponent(params.get('revision')||'initial')+(params.has('proposal')?'&proposal='+encodeURIComponent(params.get('proposal')):'')+(params.has('style')?'&style='+encodeURIComponent(params.get('style')):''));
 if(!response.ok) throw Error((await response.json()).error);
 const {revision,manifest}=await response.json();
 const project=revision.data;
-const img=new Image();
-img.src='/styles/'+manifest.id+'/'+manifest.assets.find(a=>a.id==='conductor').file;
-await img.decode();
-const portrait=document.createElement('canvas');
-portrait.width=220;portrait.height=350;
-portrait.getContext('2d').drawImage(img,0,0);
-const driver=new T.CanvasTexture(portrait);
-driver.colorSpace=T.SRGBColorSpace;
-const worlds=project.scenes.map(s=>createWorld(s,project.seed,manifest.tokens,driver));
+const camera=manifest.id==='technical-blueprint'?new T.OrthographicCamera(-5,5,80/9,-80/9,.1,100):new T.PerspectiveCamera(48,9/16,.1,100);
+const worlds=[];
+for(const shot of project.scenes){
+  const asset=shot.objects.find(o=>o.component==='driver')?.asset;
+  let driver;
+  if(asset && (asset.startsWith('img-')||manifest.id==='illustrated-history')){
+    const img=new Image();
+    img.src=asset.startsWith('img-')?'/api/project/'+key+'/assets/'+asset:'/styles/'+manifest.id+'/driver.svg';
+    try{
+      await img.decode();
+      const portrait=document.createElement('canvas');
+      portrait.width=440;portrait.height=700;
+      const k=Math.min(440/img.width,700/img.height);
+      portrait.getContext('2d').drawImage(img,(440-img.width*k)/2,(700-img.height*k)/2,img.width*k,img.height*k);
+      driver=new T.CanvasTexture(portrait);
+      driver.colorSpace=T.SRGBColorSpace;
+    }catch{ /* Missing character uses procedural stand-in until relink. */ }
+  }
+  worlds.push(createWorld(shot,project.seed,manifest,driver));
+}
+const heading=project.scenes.some(s=>s.action==='symbol')?'SKEMA':project.scenes.some(s=>['sort','deliver'].includes(s.action))?'PERJALANAN SURAT':'MESIN UAP';
 let active,frame;
 function lettering(shot,index){
   ctx.save();
@@ -29,11 +42,11 @@ function lettering(shot,index){
   ctx.fillStyle=manifest.tokens.ink;
   ctx.font='bold 27px Arial';
   ctx.letterSpacing='5px';
-  ctx.fillText('MESIN UAP   /   0'+(index+1),540,203);
+  ctx.fillText(heading+'   /   0'+(index+1),540,203);
   ctx.letterSpacing='0px';
   if(index===1 || index===2){
     ctx.font='italic bold 81px '+manifest.font;
-    ctx.fillText(shot.title,540,366);
+    ctx.fillText(shot.title,540,366,920);
     ctx.fillRect(468,413,144,5);
   }
   ctx.font='bold 66px '+manifest.font;
@@ -45,9 +58,10 @@ function lettering(shot,index){
   }
   if(lines.length>2)lines.splice(1,lines.length-1,lines.slice(1).join(' '));
   const top=1470-(lines.length-1)*38;
-  ctx.lineWidth=17;ctx.lineJoin='round';ctx.strokeStyle=manifest.tokens.ink;
+  const plan=manifest.id==='technical-blueprint';
+  ctx.lineWidth=17;ctx.lineJoin='round';ctx.strokeStyle=plan?manifest.tokens.paper:manifest.tokens.ink;
   lines.forEach((line,i)=>{
-    ctx.fillStyle=i?manifest.tokens.brass:manifest.tokens.paper;
+    ctx.fillStyle=i?manifest.tokens.brass:plan?manifest.tokens.ink:manifest.tokens.paper;
     ctx.strokeText(line,540,top+i*79,880);
     ctx.fillText(line,540,top+i*79,880);
   });
@@ -58,21 +72,34 @@ window.__seek=t=>{
   frame=Math.min(project.frames-1,Math.max(0,Math.floor(t*project.fps+1e-7)));
   const index=project.scenes.findIndex(s=>s.start<=frame && s.end>frame);
   const shot=project.scenes[index];
+  if(!shot){
+    ctx.fillStyle='#171922';ctx.fillRect(0,0,1080,1920);
+    ctx.fillStyle='#dfef65';ctx.font='bold 58px Arial';ctx.textAlign='center';ctx.fillText('Buat storyboard baru',540,950);return;
+  }
   active=worlds[index];
   const u=(frame-shot.start)/(shot.end-shot.start);
   active.animate(camera,ctx,u,(frame-shot.start)/project.fps);
   renderer.render(active.scene,camera);
-  ctx.drawImage(renderer.domElement,0,0);
+  ctx.drawImage(renderer.domElement,0,0,1080,1920);
+  if(manifest.id==='technical-blueprint'&&!demo){
+    // Preserve fine wire edges when a full-resolution frame is shown on a phone.
+    ctx.save();ctx.globalCompositeOperation='lighten';
+    for(const [x,y] of [[1,0],[0,1],[1,1]])ctx.drawImage(renderer.domElement,x,y);
+    ctx.restore();
+  }
+  active.overlay(ctx,camera);
   lettering(shot,index);
 };
 window.studioHit=(x,y)=>{
+  if(!active)return null;
   ray.setFromCamera(new T.Vector2(x*2-1,1-y*2),camera);
   const hits=ray.intersectObjects(active.scene.children,true);
   for(const hit of hits){
     const obj=hit.object;
     if(obj.isLine || obj.userData.ignore)continue;
     if(obj.isSprite && hit.uv){
-      const alpha=portrait.getContext('2d').getImageData(Math.floor(hit.uv.x*220),Math.floor((1-hit.uv.y)*350),1,1).data[3];
+      const portrait=obj.material.map.image;
+      const alpha=portrait.getContext('2d').getImageData(Math.floor(hit.uv.x*440),Math.floor((1-hit.uv.y)*700),1,1).data[3];
       if(alpha<50)continue;
     }
     let parent=obj;

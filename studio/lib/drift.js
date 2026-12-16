@@ -9,7 +9,8 @@ const check = (condition, label) => {
 const keys = (obj, fields) => check(obj && Object.keys(obj).sort().join(' ') === fields.split(' ').sort().join(' '),'Unexpected or missing fields');
 const name = s => typeof s==='string' && /^[a-z][a-z0-9-]{0,63}$/.test(s);
 const text = (s,max=100) => typeof s==='string' && s.trim().length && s.length<=max;
-const required = {
+export const required = {
+  sort:['letter','postbox'],deliver:['letter','house'],symbol:['symbol'],
   station:['train','driver','platform','track','forest'],
   heat:['boiler'], push:['piston'], ride:['train','driver','track','forest']
 };
@@ -24,6 +25,7 @@ export function registry(root=path.resolve(import.meta.dirname,'../ui/styles')){
       const file = f=>typeof f==='string' && /^[\w-]+\.\w+$/.test(f)
         && fs.lstatSync(path.join(dir,f)).isFile() && fs.statSync(path.join(dir,f)).size>0;
       check(name(m.id) && m.id===folder && /^\d+\.\d+\.\d+$/.test(m.version) && m.runtime===1,'Unsupported style version');
+      check(['illustrated-history','technical-blueprint','low-poly-diorama'].includes(m.id) && file(m.thumbnail) && text(m.motion) && m.fallback==='symbol' && JSON.stringify(m.parameters)===JSON.stringify({scale:[.7,1.3],dolly:[-2,2]}),'Unsupported runtime pack or thumbnail');
       check(text(m.title) && text(m.font) && text(m.guide,800) && m.license==='MIT','Missing style metadata');
       check(file(m.preview) && m.preview.endsWith('.mp4'),'Missing preview');
       check(Array.isArray(m.components) && new Set(m.components).size===supported.size && m.components.length===supported.size && m.components.every(k=>supported.has(k)),'Invalid components');
@@ -46,10 +48,10 @@ export function validate(p,styles){
   keys(p,'schemaVersion id title style fps frames seed scenes');
   keys(p.style,'id version');
   const m=styles.get(p.style.id);
-  check(m && m.version===p.style.version,'Style version unavailable');
+  check(m && m.version===p.style.version,'Style version unavailable · Pulihkan paket '+p.style.id+' v'+p.style.version+' di studio/ui/styles lalu mulai ulang Studio.');
   check(name(p.id) && text(p.title) && Number.isSafeInteger(p.seed),'Invalid project');
   check(p.fps===30 && p.frames>=450 && p.frames<=1800,'Invalid duration');
-  check(Array.isArray(p.scenes) && p.scenes.length>=3 && p.scenes.length<=8,'Invalid scene count');
+  check(Array.isArray(p.scenes) && (p.scenes.length===0||p.scenes.length>=3) && p.scenes.length<=8,'Invalid scene count');
   const ids=new Set();
   const register=id=>{check(name(id) && !ids.has(id),'Duplicate or invalid ID');ids.add(id);};
   let next=0;
@@ -67,11 +69,11 @@ export function validate(p,styles){
       register(o.id);
       check(needed.delete(o.component) && m.components.includes(o.component),'Unknown component');
       check(Number.isFinite(o.scale) && o.scale>=0.7 && o.scale<=1.3,'Invalid scale');
-      check(o.component==='driver' ? m.assets.some(a=>a.id===o.asset) : o.asset===null,'Foreign asset');
+      check(o.component==='driver' ? (m.assets.some(a=>a.id===o.asset)||/^img-[a-f0-9]{64}$/.test(o.asset)) : o.asset===null,'Foreign asset');
     }
     check(!needed.size,'Missing component');
   }
-  check(next===p.frames,'Duration mismatch');
+  check(!p.scenes.length||next===p.frames,'Duration mismatch');
   return p;
 }
 

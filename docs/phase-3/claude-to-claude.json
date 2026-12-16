@@ -1,0 +1,111 @@
+{
+  "name": "claude-to-claude",
+  "agents": [
+    {
+      "id": "codex",
+      "label": "Codex",
+      "login": "codex login",
+      "state": "missing"
+    },
+    {
+      "id": "claude",
+      "label": "Claude Code",
+      "login": "claude auth login",
+      "state": "ready",
+      "version": "2.1.332 (Claude Code)"
+    }
+  ],
+  "runs": [
+    {
+      "provider": "claude",
+      "base": "initial",
+      "elapsedMs": 7054,
+      "events": [
+        "system",
+        "system",
+        "system",
+        "system",
+        "assistant",
+        "assistant",
+        "rate_limit_event",
+        "result"
+      ],
+      "answer": {
+        "cards": [
+          {
+            "title": "Surat Tiba di Stasiun",
+            "caption": "Surat dibawa ke stasiun untuk naik kereta uap.",
+            "action": "station",
+            "frames": 120
+          },
+          {
+            "title": "Surat Dipilah per Kota",
+            "caption": "Petugas memilah surat sesuai alamat kota tujuan.",
+            "action": "sort",
+            "frames": 120
+          },
+          {
+            "title": "Kereta Uap Melaju",
+            "caption": "Kereta uap membawa karung surat ke kota lain.",
+            "action": "ride",
+            "frames": 120
+          },
+          {
+            "title": "Surat Sampai di Rumah",
+            "caption": "Tukang pos mengantar surat ke rumah penerima.",
+            "action": "deliver",
+            "frames": 120
+          }
+        ]
+      }
+    },
+    {
+      "provider": "claude",
+      "base": "r-3b082baa-5f9d-430d-99bc-1bcba991f331",
+      "elapsedMs": 3022,
+      "events": [
+        "system",
+        "assistant",
+        "rate_limit_event",
+        "result"
+      ],
+      "answer": {
+        "operations": [
+          {
+            "op": "setScale",
+            "sceneId": "s01",
+            "objectId": "train-01",
+            "value": 1.1
+          }
+        ]
+      }
+    }
+  ],
+  "revision": "r-ed8759d6-9a7d-4841-b0c3-ea74181fae81",
+  "pin": {
+    "objectId": "train-01",
+    "sceneId": "s01",
+    "revision": "r-3b082baa-5f9d-430d-99bc-1bcba991f331",
+    "frame": 42
+  },
+  "unchangedScenes": [
+    "9f9537d21679cf7fb30427d7ab24e781063a0514aac83e8df6267344d54fc7dc",
+    "53c5e2d8ba7f3969d0d2de715c6515a00ef58a93c067af00633cbc60ec7bfae0",
+    "f01153436512f26ca8c6d11fb9d0fc6e5b65433895ca9693812e0fcf85be6663"
+  ],
+  "briefHash": "285fd8b53296b4b9a547a19e1c2013d39cfb807b78ffcd4a643be6e6fb0d5310",
+  "style": {
+    "id": "technical-blueprint",
+    "version": "1.0.0"
+  },
+  "onlyChange": "train-01.scale 1 → 1.10",
+  "renderMs": 8026,
+  "media": {
+    "codec_name": "h264",
+    "width": 1080,
+    "height": 1920,
+    "r_frame_rate": "30/1",
+    "duration": "1.000000",
+    "nb_frames": "30"
+  }
+}
