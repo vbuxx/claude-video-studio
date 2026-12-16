@@ -150,7 +150,7 @@ export function createChat({h,api,p,P,editor,bus,toast,reopen,showChat}){
     });
     const info=agents.find(a=>a.id===selected);
     const select=h('select',{'aria-label':'Agen',disabled:active||checking,onchange:e=>{
-      selected=e.target.value;localStorage.setItem(key,selected);render();
+      selected=e.target.value;api('project/'+p.id+'/metric',{body:{event:'switch',provider:selected,revision:p.revision.id}}).catch(()=>{});localStorage.setItem(key,selected);render();
     }},agents.filter(a=>a.state!=='missing'||a.id===selected||!agents.some(b=>b.state==='ready')).map(a=>h('option',{value:a.id,selected:a.id===selected},a.label+' · '+statusText[a.state])));
     const history=h('details',{class:'run-history'},h('summary',{},'Riwayat · '+state.runs.length),
       state.runs.slice().reverse().map(x=>h('div',{},h('b',{},name(x.provider)+' · '+states[x.state]),

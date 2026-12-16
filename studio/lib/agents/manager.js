@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {readJSON,writeJSON} from '../util.js';
+import {record} from '../metrics.js';
 import {assets} from '../collection.js';
 import {store} from '../drift.js';
 import {providers,detect,execute} from './providers.js';
@@ -20,6 +21,7 @@ export function manager(dir,styles,{inspect=detect,launch=execute,notify=()=>{},
     current.state=head.runId===current.id?'applied':'interrupted';
     if(current.state==='applied')current.result=head.id;
     current.ended=Date.now();
+    if(!current.reviewed)record(dir,'run-end','interrupted',head.data.style,current.provider,current.ended-current.started);
     persist();
   }
   function state(){
@@ -32,6 +34,7 @@ export function manager(dir,styles,{inspect=detect,launch=execute,notify=()=>{},
   function end(r,status,error){
     clearTimeout(r.timer);
     r.state=status;r.ended=Date.now();r.error=error;r.stalled=false;
+    record(dir,status==='applied'?'apply':status==='rejected'?'reject':'run-end',status,r.context.style,r.provider,r.ended-r.started);
     delete r.candidate;delete r.answer;delete r.context;
     save();
   }
@@ -61,6 +64,8 @@ export function manager(dir,styles,{inspect=detect,launch=execute,notify=()=>{},
       if(base.id!==r.baseRevision)return end(r,'conflict','Revisi berubah. Muat ulang.');
       r.answer=parseAnswer(raw);
       r.candidate=proposal(base.data,r.context,r.answer,styles);
+      r.reviewed=Date.now();
+      record(dir,'run-end','review',r.context.style,r.provider,r.reviewed-r.started);
       r.state='review';r.stalled=false;save();
     }catch(e){
       if(['checking','running','validating'].includes(r.state))end(r,'failed',e.message.slice(0,200));
@@ -79,6 +84,8 @@ export function manager(dir,styles,{inspect=detect,launch=execute,notify=()=>{},
     // Ephemeral execution state and proposed contents must never leak into the run log.
     for(const [key,value] of Object.entries({abort:new AbortController(),context:ctx,timer:null,candidate:null,answer:null}))
       Object.defineProperty(r,key,{value,writable:true,configurable:true});
+    if(mode==='story')record(dir,'brief','started',ctx.style,provider);
+    record(dir,'run-start','started',ctx.style,provider);
     history.push(r);current=r;save();run(r);
     return state();
   }

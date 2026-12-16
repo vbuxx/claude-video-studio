@@ -83,10 +83,10 @@ export function createPlayer(p, host, { onReady = () => { }, onError = () => { }
     if (t >= end) { if (P.loop || P.range) { seek(P.range ? P.range[0] : 0); start(); return; } t = end; pause(); }
     P.t = t; draw(t); P.onTime?.(t);
   };
-  const start = () => { clock0 = performance.now(); t0 = P.t; if (audio) { audio.currentTime = P.t; audio.playbackRate = P.rate; audio.play().catch(() => { }); } };
+  const start = () => { clock0 = performance.now(); t0 = P.t; if (audio) { audio.currentTime = P.t; if(P.t>=audio.duration)return; audio.playbackRate = P.rate; audio.play().catch(() => { }); } };
   function play() { if (!P.ready && p.kind !== 'page') return; if (P.t >= (P.range ? P.range[1] : P.dur) - 0.01) P.t = P.range ? P.range[0] : 0; P.playing = true; start(); P.onState?.(); }
   function pause() { P.playing = false; if (audio) audio.pause(); P.t = Math.min(P.t, P.dur || P.t); P.onState?.(); }
-  function seek(t) { P.t = Math.max(0, Math.min(P.dur || t, t)); if (audio) audio.currentTime = P.t; clock0 = performance.now(); t0 = P.t; draw(P.t); P.onTime?.(P.t); }
+  function seek(t) { P.t = Math.max(0, Math.min(P.dur || t, t)); if (audio){audio.currentTime = P.t;if(P.playing&&audio.paused&&P.t<audio.duration)audio.play().catch(()=>{});} clock0 = performance.now(); t0 = P.t; draw(P.t); P.onTime?.(P.t); }
   Object.assign(P, { play, pause, seek, toggle: () => P.playing ? pause() : play(), step: n => { pause(); seek(Math.round(P.t * P.fps + n) / P.fps); },
     setRate: r => { P.rate = r; if (audio) audio.playbackRate = r; if (P.playing) start(); }, snapshot: () => snap(), fit, frame,
     destroy: () => { destroyed = true; cancelAnimationFrame(raf); ro.disconnect(); if (audio) { audio.pause(); audio.src = ''; } frame.remove(); } });

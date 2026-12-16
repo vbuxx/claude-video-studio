@@ -60,6 +60,7 @@ export async function readProject(dir, root) {
   if (wordsName) p.words = wordsName;
   // timing and size: studio.json wins, then media; pages report the rest themselves when they load
   const media = p.kind === 'video' ? await cachedProbe(p.video) : p.audio ? await cachedProbe(path.join(dir, p.audio)) : null;
+  if(p.audio)p.audioDuration=media?.dur;
   p.fps = +cfg.fps || (p.kind === 'video' ? media?.fps : p.kind === 'frames' ? 24 : 30) || 30;
   p.dur = +cfg.dur || (p.kind === 'frames' ? p.frames.count / p.fps : 0) || media?.dur || 0;
   p.width = +cfg.width || (p.kind === 'video' ? media?.width : 0) || 0;

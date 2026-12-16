@@ -4,6 +4,9 @@
 // Config: studio/config.json { "port": 7800, "workspace": "..", "roots": [{ "path": "videos", "type": "folder" }] }
 import { watchProjects } from './lib/watch.js';
 import {assets,missing,fileFor,importAsset,mapStyle,createProject,assign,storyboard} from './lib/collection.js';
+import {record,summary} from './lib/metrics.js';
+import {inspect,voice,soundFile,soundtrack} from './lib/voice.js';
+import {freeze,frozen,input,jobView,persist,recover,failure} from './lib/queue.js';
 import {registry, store} from './lib/drift.js';
 import { manager } from './lib/agents/manager.js';
 import { detect } from './lib/agents/providers.js';
@@ -52,7 +55,7 @@ function drift(p,revision) {
   return {revision:rev,manifest:catalog.styles.get(data.style.id)};
 }
 function inRevision(p,rev){
-  return {...p,pageUrl:p.pageUrl+'?project='+p.id+'&revision='+rev.id};
+  return {...soundtrack(p,rev),pageUrl:p.pageUrl+'?project='+p.id+'&revision='+rev.id};
 }
 
 // ---------- projects ----------
@@ -105,24 +108,33 @@ async function peaks(p) {
   const vals = []; let max = 0, n = 0, rest = Buffer.alloc(0);
   ff.stdout.on('data', d => { const b = Buffer.concat([rest, d]); const len = b.length - (b.length % 2);
     for (let i = 0; i < len; i += 2) { const v = Math.abs(b.readInt16LE(i)); if (v > max) max = v; if (++n === per) { vals.push(max); max = 0; n = 0; } } rest = b.subarray(len); });
-  await new Promise(r => ff.on('close', r));
-  const top = Math.max(1, ...vals); const out = { src, mtime: st.mtimeMs, perSec: rate / per, v: vals.map(x => Math.round(x / top * 255)) };
+  await new Promise((r,fail)=>{ff.on('error',fail);ff.on('close',r);});
+  const top = vals.reduce((a,b)=>Math.max(a,b),1); const out = { src, mtime: st.mtimeMs, perSec: rate / per, v: vals.map(x => Math.round(x / top * 255)) };
   writeJSON(cache, out); return out;
 }
 
 // ---------- render queue: one job at a time, chunks in parallel inside it ----------
 const jobs = []; let running = null;
-const jobView = j => ({ id: j.id, project: j.project, name: j.name, from: j.from, to: j.to, state: j.state, progress: j.progress, out: j.out, error: j.error, at: j.at, ended: j.ended });
+function enqueue(p,j){
+  persist(p,j);
+  if(j.bundle)record(p.dir,'render-start','started',j.style);
+  jobs.unshift(j);broadcast('jobs',jobs.map(jobView));pump();
+  return jobView(j);
+}
 const pump = async () => {
   if (running) return; const j = jobs.find(x => x.state === 'queued'); if (!j) return;
-  running = j; j.state = 'running'; j.ctrl = new AbortController(); broadcast('jobs', jobs.map(jobView));
+  running = j; j.started=Date.now(); j.state = 'running'; j.ctrl = new AbortController(); broadcast('jobs', jobs.map(jobView));
   try {
     const p = find(j.project); if (!p) throw new Error('project is gone');
-    j.out = await renderProject(j.snapshot || p, { baseUrl: `http://127.0.0.1:${CFG.port}`, from: j.from, to: j.to, workers: CFG.workers, signal: j.ctrl.signal,
+    persist(p,j);
+    j.out = await renderProject(input(p,j), {onMedia:media=>j.media=media, baseUrl: `http://127.0.0.1:${CFG.port}`, from: j.from, to: j.to, workers: CFG.workers, signal: j.ctrl.signal,
       onProgress: pr => { j.progress = pr; broadcast('job', jobView(j)); } });
-    j.state = 'done';
-  } catch (e) { j.state = j.ctrl.signal.aborted ? 'cancelled' : 'failed'; j.error = e.message; }
-  j.ended = Date.now(); running = null; broadcast('jobs', jobs.map(jobView)); await rescan(); broadcast('projects', {}); pump();
+    j.ctrl.signal.throwIfAborted();j.state = 'done';
+  } catch (e) { j.state = j.ctrl.signal.aborted ? 'cancelled' : 'failed'; j.error = j.ctrl.signal.aborted?"Render dibatalkan.":failure(e); }
+  j.ended = Date.now();
+  try{persist(find(j.project),j);}catch(e){j.state='failed';j.error=failure(e);}
+  if(j.bundle&&find(j.project))record(find(j.project).dir,'render-end',j.state,j.style,null,j.ended-j.started);
+  running = null; broadcast('jobs', jobs.map(jobView)); await rescan(); broadcast('projects', {}); pump();
 };
 
 // ---------- http ----------
@@ -155,6 +167,11 @@ const server = http.createServer(async (req, res) => {
       return send(res,403,{error:'Editor session required'});
     if(P==='/api/session' && M==='GET')return send(res,200,{session});
     if(P==='/api/agents' && M==='GET')return send(res,200,await Promise.all(['codex','claude'].map(id=>detect(id))));
+    if(M==='GET'&&P.startsWith('/api/frozen/')){
+      const j=jobs.find(x=>x.id===P.slice(12)&&x.state==='running'&&x.bundle);
+      if(!j)return send(res,404,{error:'Snapshot tidak aktif.'});
+      return send(res,200,frozen(find(j.project),j));
+    }
     if (P === '/api/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' }); res.write(': hi\n\n');
       clients.add(res); req.on('close', () => clients.delete(res)); return;
@@ -170,8 +187,13 @@ const server = http.createServer(async (req, res) => {
         if(source.revision.id!==b.baseRevision)return send(res,409,{error:'Muat ulang revisi.'});
       }
       const dir=createProject(CFG.roots.find(r=>r.type!=='project')?.path,b,catalog.styles,source);
+      record(dir,'style','done',source?.revision.data.style||b.style);
       await rescan();broadcast('projects',{});
       return send(res,201,{id:projects.find(x=>x.dir===dir).id});
+    }
+    if(P==='/api/metrics'&&M==='POST'){
+      if(!trustedUI)return send(res,403,{error:'Editor session required'});
+      return send(res,200,summary(projects));
     }
     if (P === '/api/styles') return send(res,200,{styles:[...catalog.styles.values()],errors:catalog.errors});
     if (P === '/api/projects') { if (url.searchParams.has('rescan') || Date.now() - scannedAt > 60000) await rescan(); return send(res, 200, { projects: projects.filter(p=>!grant||p.id===grant.project).map(pub), ...(!grant?{roots:CFG.roots,workspace:CFG.workspace}:{}) }); }
@@ -187,23 +209,58 @@ const server = http.createServer(async (req, res) => {
       const j = { id: Math.random().toString(36).slice(2, 10), project: p.id, name: p.name, from: +b.from || 0, to: b.to != null ? +b.to : null, state: 'queued', progress: null, at: Date.now() };
       if(grant || (p.cfg.drift && !trustedUI))mcpGrant(req,p,'render');
       if(p.cfg.drift){
-        const {revision}=drift(p,b.revision);
-        if(!revision.data.scenes.length)return send(res,422,{error:'Buat storyboard dulu.'});
-        if(missing(revision.data,assets(p.dir)).length)return send(res,422,{error:'Karakter hilang. Tautkan ulang melalui Aset.'});
-        j.snapshot=inRevision(p,revision);
+        const state=drift(p,b.revision);
+        const issue=inspect(p,state).find(x=>x.block);
+        if(issue)return send(res,422,{error:[issue.scene,issue.message].filter(Boolean).join(' · ')});
+        j.bundle=freeze(p,state);
+        j.revision=state.revision.id;
+        j.style=state.revision.data.style;
       }
-      jobs.unshift(j); broadcast('jobs', jobs.map(jobView)); pump(); return send(res, 200, jobView(j));
+      return send(res,200,enqueue(p,j));
     }
     let m;
+    if((m=/^\/api\/jobs\/(\w+)\/retry$/.exec(P))&&M==='POST'){
+      if(!trustedUI)return send(res,403,{error:'Editor session required'});
+      const old=jobs.find(x=>x.id===m[1]),p=old&&find(old.project);
+      if(!p||!['failed','cancelled'].includes(old.state))return send(res,409,{error:'Render belum dapat diulang.'});
+      const {project,name,from,to,bundle,revision,style}=old;
+      return send(res,200,enqueue(p,{id:randomUUID().replaceAll('-',''),state:'queued',at:Date.now(),project,name,from,to,bundle,revision,style}));
+    }
     if ((m = /^\/api\/jobs\/(\w+)\/cancel$/.exec(P)) && M === 'POST') {
       const j = jobs.find(x => x.id === m[1]); if (!j) return send(res, 404, {});
       if(!trustedUI)return send(res,403,{error:'Editor session required'});
-      if (j.state === 'queued') j.state = 'cancelled'; else if (j.state === 'running') j.ctrl.abort();
+      if (j.state === 'queued'){j.state='cancelled';j.ended=Date.now();persist(find(j.project),j);if(j.bundle)record(find(j.project).dir,'render-end','cancelled',j.style);} else if (j.state === 'running') j.ctrl.abort();
       broadcast('jobs', jobs.map(jobView)); return send(res, 200, jobView(j));
     }
     if ((m = /^\/api\/project\/(\w+)(\/.*)?$/.exec(P))) {
       if (!find(m[1])) await rescan();
       const p = find(m[1]), sub = m[2] || ''; if (!p) return send(res, 404, { error: 'no such project' });
+      if(p.cfg.drift&&sub==='/metric'&&M==='POST'){
+        if(!trustedUI)return send(res,403,{error:'Editor session required'});
+        const b=await body(req);
+        if(['preview','switch'].includes(b.event))record(p.dir,b.event,'ready',drift(p,b.revision).revision.data.style,b.provider,b.ms);
+        return send(res,200,{});
+      }
+      if(p.cfg.drift&&sub==='/preflight'&&M==='GET'){
+        const state=drift(p,url.searchParams.get('revision'));
+        return send(res,200,{issues:inspect(p,state)});
+      }
+      if(p.cfg.drift&&sub==='/voice'){
+        if(M==='GET'){
+          const f=soundFile(p,drift(p,url.searchParams.get('revision')).revision);
+          if(f)return serveFile(req,res,f);
+          return send(res,404,{error:'Belum ada audio.'});
+        }
+        if(!trustedUI||M!=='POST')return send(res,403,{error:'Editor session required'});
+        const b=await body(req);
+        const {revision}=drift(p);
+        if(b.baseRevision!==revision.id)return send(res,409,{error:'Revisi berubah. Muat ulang.'});
+        const v=await voice(p,b);
+        if(v?.needsTrim)return send(res,200,v);
+        if(agentFor(p).locked())return send(res,409,{error:'Selesaikan usulan agen dulu.'});
+        const rev=store(p.dir,catalog.styles).approve({baseRevision:b.baseRevision,data:{...revision.data,voice:v}});
+        return send(res,200,{id:rev.id,voice:v});
+      }
       if(p.cfg.drift && sub.startsWith('/assets/') && M==='GET')
         return serveFile(req,res,fileFor(p.dir,sub.slice(8)));
       if(p.cfg.drift && sub==='/assets' && M==='GET')return send(res,200,assets(p.dir));
@@ -225,6 +282,7 @@ const server = http.createServer(async (req, res) => {
           data=storyboard(revision.data,b.topic,catalog.styles,p.dir);
         }else data=assign(revision.data,p.dir,b);
         const rev=store(p.dir,catalog.styles).approve({baseRevision:revision.id,data});
+        if(sub==='/style')record(p.dir,'style','done',rev.data.style);
         return send(res,200,{id:rev.id});
       }
       if (sub === '/runs') {
@@ -249,6 +307,7 @@ const server = http.createServer(async (req, res) => {
         drift(p);
         if(agentFor(p).locked())return send(res,409,{error:'Selesaikan usulan agen lebih dulu.'});
         const rev=store(p.dir,catalog.styles).commit(request);
+        if(request.undo)record(p.dir,'undo','done',rev.data.style);
         return send(res,200,{id:rev.id});
       }
       if (sub === '' && M === 'GET') {
@@ -259,7 +318,12 @@ const server = http.createServer(async (req, res) => {
         }
         return send(res, 200, { ...pub(p), words, notes: notesOf(p) });
       }
-      if (sub === '/peaks') return send(res, 200, await peaks(p) || { v: [] });
+      if(sub==='/peaks'){
+        const state=p.cfg.drift?drift(p,url.searchParams.get('revision')):null;
+        if(state)soundFile(p,state.revision);
+        const data=await peaks(state?soundtrack(p,state.revision):p);
+        return send(res,200,{v:data?.v||[],perSec:data?.perSec});
+      }
       if (sub === '/detected' && M === 'POST') { // the page told the player its size/length: remember it for renders
         if (p.loose) return send(res, 200, {});
         const b = await body(req), f = path.join(p.dir, '.studio', 'detected.json'), old = readJSON(f, {}) || {};
@@ -339,7 +403,7 @@ const server = http.createServer(async (req, res) => {
     const f = path.join(UI, P === '/' ? 'index.html' : P);
     if (!isInside(f, UI) || !fs.existsSync(f)) return serveFile(req, res, path.join(UI, 'index.html'));
     return serveFile(req, res, f);
-  } catch (e) { send(res, e.status || 500, { error: e.message }); }
+  } catch (e) { send(res, e.status || 500, { error: failure(e) }); }
 });
 
 // the text handed to an agent: everything it needs to act on the notes without opening the studio
@@ -351,5 +415,7 @@ export function handoff(p, notes) {
 }
 
 await rescan();
+for(const p of projects)jobs.push(...recover(p));
+jobs.sort((a,b)=>b.at-a.at);
 server.listen(CFG.port, '127.0.0.1', () => { console.log(`Written as Code Studio → http://127.0.0.1:${CFG.port}  (${projects.length} projects)`); watchRoots(); });
 server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Port ${CFG.port} is busy — the studio is probably already running.` : e.message); process.exit(1); });

@@ -1,0 +1,74 @@
+{
+  "name": "codex-to-codex",
+  "agents": [
+    {
+      "id": "codex",
+      "label": "Codex",
+      "login": "codex login",
+      "state": "ready",
+      "version": "codex-cli 0.172.0"
+    },
+    {
+      "id": "claude",
+      "label": "Claude Code",
+      "login": "claude auth login",
+      "state": "missing"
+    }
+  ],
+  "style": {
+    "id": "low-poly-diorama",
+    "version": "1.0.0"
+  },
+  "onlyChange": "train-01.scale 1 \u2192 1.10",
+  "undoVerified": true,
+  "audio": {
+    "codec_name": "aac",
+    "codec_type": "audio",
+    "r_frame_rate": "0/0",
+    "start_time": "0.000000",
+    "duration": "1.000000",
+    "nb_frames": "48"
+  },
+  "media": {
+    "codec_name": "h264",
+    "width": 1080,
+    "height": 1920,
+    "r_frame_rate": "30/1",
+    "duration": "1.000000",
+    "nb_frames": "30"
+  },
+  "metrics": {
+    "events": {
+      "brief": 1,
+      "run-start": 2,
+      "run-end": 2,
+      "apply": 2,
+      "undo": 1,
+      "render-start": 1,
+      "render-end": 1
+    },
+    "providers": {
+      "codex": {
+        "runs": 2,
+        "failed": 0,
+        "cancelled": 0,
+        "applied": 2,
+        "rejected": 0,
+        "ms": 19343
+      }
+    },
+    "styles": {
+      "low-poly-diorama@1.0.0": 10
+    },
+    "render": {
+      "done": 1,
+      "failed": 0,
+      "cancelled": 0,
+      "ms": 3659
+    },
+    "preview": {
+      "count": 0,
+      "ms": 0
+    }
+  }
+}

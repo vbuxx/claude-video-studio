@@ -1,7 +1,8 @@
+import {captionLayout,visual} from './preflight.js';
 import * as T from './vendor/three.js';
 import { createWorld } from './world.js';
 
-const canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d');
+const canvas=document.querySelector('canvas');
 const renderer=new T.WebGLRenderer({alpha:true,antialias:true});
 const demo=location.search.includes('demo=1');
 renderer.setSize(demo?360:1080,demo?640:1920,false);
@@ -10,9 +11,13 @@ renderer.setClearColor(0x000000,0);
 const ray=new T.Raycaster();
 const params=new URLSearchParams(location.search);
 const key=params.get('project');
-const response=await fetch('/api/project/'+key+'/drift?revision='+encodeURIComponent(params.get('revision')||'initial')+(params.has('proposal')?'&proposal='+encodeURIComponent(params.get('proposal')):'')+(params.has('style')?'&style='+encodeURIComponent(params.get('style')):''));
+const frozen=params.get('frozen');
+const response=await fetch(frozen?'/api/frozen/'+frozen:'/api/project/'+key+'/drift?revision='+encodeURIComponent(params.get('revision')||'initial')+(params.has('proposal')?'&proposal='+encodeURIComponent(params.get('proposal')):'')+(params.has('style')?'&style='+encodeURIComponent(params.get('style')):''));
 if(!response.ok) throw Error((await response.json()).error);
-const {revision,manifest}=await response.json();
+const {revision,manifest,pictures}=await response.json();
+// Generic monospace resolves differently in Chrome's interactive and headless profiles.
+if(manifest.font==='monospace')manifest.font='"Courier New", "Liberation Mono", monospace';
+const ctx=canvas.getContext('2d');
 const project=revision.data;
 const camera=manifest.id==='technical-blueprint'?new T.OrthographicCamera(-5,5,80/9,-80/9,.1,100):new T.PerspectiveCamera(48,9/16,.1,100);
 const worlds=[];
@@ -21,7 +26,7 @@ for(const shot of project.scenes){
   let driver;
   if(asset && (asset.startsWith('img-')||manifest.id==='illustrated-history')){
     const img=new Image();
-    img.src=asset.startsWith('img-')?'/api/project/'+key+'/assets/'+asset:'/styles/'+manifest.id+'/driver.svg';
+    img.src=pictures?.[asset]||(asset.startsWith('img-')?'/api/project/'+key+'/assets/'+asset:'/styles/'+manifest.id+'/driver.svg');
     try{
       await img.decode();
       const portrait=document.createElement('canvas');
@@ -30,7 +35,7 @@ for(const shot of project.scenes){
       portrait.getContext('2d').drawImage(img,(440-img.width*k)/2,(700-img.height*k)/2,img.width*k,img.height*k);
       driver=new T.CanvasTexture(portrait);
       driver.colorSpace=T.SRGBColorSpace;
-    }catch{ /* Missing character uses procedural stand-in until relink. */ }
+    }catch{ if(frozen)throw Error("Aset gagal dimuat"); /* Missing character uses procedural stand-in until relink. */ }
   }
   worlds.push(createWorld(shot,project.seed,manifest,driver));
 }
@@ -42,21 +47,15 @@ function lettering(shot,index){
   ctx.fillStyle=manifest.tokens.ink;
   ctx.font='bold 27px Arial';
   ctx.letterSpacing='5px';
-  ctx.fillText(heading+'   /   0'+(index+1),540,203);
+  ctx.fillText(heading+'   /   0'+(index+1),540,224);
   ctx.letterSpacing='0px';
   if(index===1 || index===2){
     ctx.font='italic bold 81px '+manifest.font;
-    ctx.fillText(shot.title,540,366,920);
+    ctx.fillText(shot.title,540,366,900);
     ctx.fillRect(468,413,144,5);
   }
-  ctx.font='bold 66px '+manifest.font;
-  const words=shot.caption.split(/\s+/),lines=[''];
-  for(const word of words) {
-    const test=(lines.at(-1)+' '+word).trim();
-    if(lines.at(-1) && ctx.measureText(test).width>880)lines.push(word);
-    else lines[lines.length-1]=test;
-  }
-  if(lines.length>2)lines.splice(1,lines.length-1,lines.slice(1).join(' '));
+  const {lines,size}=captionLayout(shot,manifest.font,ctx);
+  ctx.font='bold '+size+'px '+manifest.font;
   const top=1470-(lines.length-1)*38;
   const plan=manifest.id==='technical-blueprint';
   ctx.lineWidth=17;ctx.lineJoin='round';ctx.strokeStyle=plan?manifest.tokens.paper:manifest.tokens.ink;
@@ -67,6 +66,7 @@ function lettering(shot,index){
   });
   ctx.restore();
 }
+window.studioIssues=visual(project,manifest,ctx);
 window.__config={width:1080,height:1920,fps:project.fps,duration:project.frames/project.fps};
 window.__seek=t=>{
   frame=Math.min(project.frames-1,Math.max(0,Math.floor(t*project.fps+1e-7)));

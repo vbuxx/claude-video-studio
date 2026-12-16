@@ -13,13 +13,18 @@ export function workspace({p, P, h, api, toast, reopen, go}){
   const drafts=new Map();
   text.addEventListener('input',()=>drafts.set(active.id,text.value));
   text.addEventListener('focus',()=>P.pause());
+  const status=h('small',{'aria-live':'polite',class:'save-status'},'Tersimpan');
+  text.addEventListener('input',()=>status.textContent=shots.some(s=>drafts.has(s.id)&&drafts.get(s.id)!==s.caption)?'Belum disimpan':'Tersimpan');
   const update=()=>{
     const next=scene();
     if(!next||active===next)return;
     active=next;
     text.value=drafts.get(active.id)??active.caption;
     label.textContent='CAPTION  /  '+active.id.toUpperCase();
-    buttons.forEach((button,i)=>button.classList.toggle('selected',shots[i]===active));
+    buttons.forEach((button,i)=>{
+      button.classList.toggle('selected',shots[i]===active);
+      button.setAttribute('aria-current',shots[i]===active?'step':'false');
+    });
   };
   async function save(undo=false){
     if(saving)return;
@@ -31,14 +36,19 @@ export function workspace({p, P, h, api, toast, reopen, go}){
     try{
       await api('project/'+p.id+'/drift',{body:{baseRevision:revision.id,...(undo?{undo:true}:{operations})}});
       reopen();
-    }catch(e){toast(e.message,true);}
+    }catch(e){
+      if(/revisi berubah|revision changed/i.test(e.message)){
+        status.replaceChildren('Konflik revisi. Salin draf sebelum memuat ulang.',h('button',{onclick:()=>{if(confirm('Buang draf lokal dan buka versi terakhir?'))reopen();}},'Muat ulang'));
+      }
+      toast(e.message,true);
+    }
     finally{saving=false;}
   }
   const rail=h('aside',{class:'scenes'},
     h('small',{},'STYLE  /  '+manifest.version),h('strong',{},manifest.title),
     h('div',{class:'swatches'},Object.values(manifest.tokens).map(color=>h('i',{style:{background:color}}))),
     h('small',{},'ADEGAN  /  '+shots.length),...buttons,
-    h('div',{class:'caption-editor'},label,text,
+    h('div',{class:'caption-editor'},label,text,status,
       h('button',{class:'acc',onclick:()=>save()},'Simpan revisi'),
       h('button',{disabled:!revision.undoTarget,onclick:()=>save(true)},'Urungkan'),
       h('small',{},'REV  ·  '+revision.id.slice(0,10))));

@@ -16,6 +16,7 @@ console.log('Workspace',cwd);
 const copy=(src,dest)=>fs.cpSync(path.join(root,src),path.join(cwd,dest),{recursive:true,filter:f=>!['.studio','renders','config.json','node_modules'].includes(path.basename(f))});
 copy('studio','studio');
 const solo=process.argv.includes('--solo');
+const voiced=process.argv.includes('--voice');
 const directions=process.argv.includes('--reverse-only')?['claude']:process.argv.includes('--forward-only')?['codex']:['codex','claude'];
 for(const a of directions)copy('videos/kereta-uap','videos/'+a);
 if(solo){
@@ -65,6 +66,12 @@ try{
     const brief=solo&&first==='claude'?'Bagaimana surat berpindah kota? Gunakan urutan station, sort, ride, deliver. Masing-masing 120 frame.':'Kereta uap untuk anak sekolah. Buat empat adegan sesuai urutan station, heat, push, ride. Masing-masing tepat 120 frame. Jelaskan hubungan api, uap, piston dan roda.';
     const story=await ask({mode:'story',count:4,provider:first,baseRevision:'initial',prompt:brief});
     await runs({action:'apply',id:story.id});
+    if(voiced){
+      const baseRevision=(await api(endpoint)).revision.id;
+      const ext=first==='codex'?'wav':'mp3',name='marker.'+ext,file=path.join(cwd,name);
+      execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','sine=frequency=660:duration=0.3',file]);
+      await api(endpoint+'/voice',{baseRevision,name,src:'data:audio/'+ext+';base64,'+fs.readFileSync(file,'base64')});
+    }
     const before=await api(endpoint);
     const frame=42;
     async function shot(proposal){
@@ -90,7 +97,8 @@ try{
     assert.equal(after.revision.parent,before.revision.id);
     assert.equal(after.revision.brief,brief);
     assert.equal(after.revision.actor,second);
-    assert.equal(before.revision.actor,first);
+    if(!voiced)assert.equal(before.revision.actor,first);
+    else assert(before.revision.data.voice);
     const expected=structuredClone(before.revision.data);
     expected.scenes[0].objects.find(o=>o.id===hit.objectId).scale=1.1;
     assert.deepEqual(after.revision.data,expected);
@@ -100,6 +108,11 @@ try{
     record.briefHash=hash(brief);
     record.style=after.revision.data.style;
     record.onlyChange='train-01.scale 1 → 1.10';
+    if(voiced){
+      await api(endpoint+'/drift',{baseRevision:result,undo:true});
+      assert.deepEqual((await api(endpoint)).revision.data,before.revision.data);
+      record.undoVerified=true;
+    }
     save();renders.push({project,record,save});
   }
   await browser.close();
@@ -115,6 +128,13 @@ try{
       const out=path.join(output,record.name+'.mp4');
       fs.copyFileSync(state.out,out);
       record.renderMs=Date.now()-started;
+      if(voiced){
+        assert.equal(state.revision,record.revision);
+        assert.equal(state.media.audio.codec_name,'aac');
+        record.audio=state.media.audio;
+        record.metrics=await api('metrics',{});
+        assert.equal(record.metrics.providers[record.agents.find(a=>a.state==='ready').id].runs,2);
+      }
       record.media=JSON.parse(execFileSync('ffprobe',['-v','error','-show_entries','stream=width,height,r_frame_rate,nb_frames,codec_name,duration','-of','json',out])).streams[0];
       assert.equal(record.media.nb_frames,solo?'30':'480');
       save();console.log(record.name,record.media,record.renderMs);break;

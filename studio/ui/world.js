@@ -242,7 +242,7 @@ export function createWorld(shot,seed,manifest,driver){
     if(!plan)return;
     const label={station:'LOKOMOTIF',heat:'KETEL',push:'PISTON',ride:'PENGGERAK',sort:'POS  /  KIRIM',deliver:'POS  /  TERIMA',symbol:'SKEMA'}[shot.action];
     ctx.save();ctx.strokeStyle=ctx.fillStyle=brass;ctx.lineWidth=4;
-    ctx.font='bold 32px monospace';ctx.fillText(label,90,540);
+    ctx.font='bold 32px '+manifest.font;ctx.fillText(label,90,540);
     const anchor=pointer||letter||boiler||train||symbol;
     const point=new T.Vector3(...(ride?[1.44,-1.21,1.3]:train?[0,1.75,0]:boiler?[0,.8,1]:[0,0,0]));
     anchor.localToWorld(point).project(camera);

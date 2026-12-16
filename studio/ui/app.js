@@ -1,3 +1,4 @@
+import {productionTools,metricsPanel} from './export.js';
 import {collection} from './collection.js';
 // Written as Code Studio — browser app. Hash routes: #/ library · #/p/<id> review · #/renders · #/settings
 import { createChat } from './chat.js';
@@ -86,12 +87,15 @@ async function libraryPage(main) {
 
 // ---------- review ----------
 async function reviewPage(main, id) {
+  const opened=performance.now();
   let p = await api('project/' + id);
-  let editor,chat;
+  let editor,chat,review;
   const stage = h('div', { class: 'stage' }), tlHost = h('div', { class: 'tl' });
   const msg = h('div', { class: 'msg' }, 'Loading…'); stage.append(msg);
   const P = createPlayer(p, stage, {
-    onReady: () => { msg.remove(); tl.fitAll(); if(editor){const time=sessionStorage.getItem("resume-"+id);if(time){sessionStorage.removeItem("resume-"+id);P.seek(+time);}} refreshTime(); if (p.kind === 'page' && !p.loose && (P.w !== p.width || P.h !== p.height || Math.abs(P.dur - p.dur) > 0.05)) api(`project/${id}/detected`, { body: { width: P.w, height: P.h, fps: P.fps, dur: P.dur } }).catch(() => { }); setTimeout(savePoster, 1200); },
+    onReady: () => {
+      if(p.revision)api('project/'+id+'/metric',{body:{event:'preview',revision:p.revision.id,ms:performance.now()-opened}}).catch(()=>{});
+      msg.remove(); tl.fitAll(); if(editor){const time=sessionStorage.getItem("resume-"+id);if(time){sessionStorage.removeItem("resume-"+id);P.seek(+time);}} refreshTime(); if (p.kind === 'page' && !p.loose && (P.w !== p.width || P.h !== p.height || Math.abs(P.dur - p.dur) > 0.05)) api(`project/${id}/detected`, { body: { width: P.w, height: P.h, fps: P.fps, dur: P.dur } }).catch(() => { }); setTimeout(savePoster, 1200); },
     onError: m => { msg.textContent = m; if (!stage.contains(msg)) stage.append(msg); },
   });
   const savePoster = () => { if (p.posterUrl) return; const img = P.snapshot(); if (img) api(`project/${id}/poster`, { body: { image: img } }).catch(() => { }); };
@@ -108,7 +112,7 @@ async function reviewPage(main, id) {
   const playBtn = h('button', { class: 'play', onclick: () => P.toggle(), title: 'Play / pause (Space)' }, '▶');
   const tcEl = h('span', { class: 'tc' }), rngEl = h('span', { class: 'rng' });
   const rate = h('select', { title: 'Speed', onchange: e => P.setRate(+e.target.value) }, [0.25, 0.5, 1, 1.5, 2].map(r => h('option', { value: r, selected: r === 1 }, r + '×')));
-  const loopBtn = h('button', { class: 'ghost', title: 'Loop (the range if one is selected)', onclick: () => { P.loop = !P.loop; loopBtn.style.color = P.loop ? 'var(--acc)' : ''; } }, '⟲ Loop');
+  const loopBtn = h('button', { class: 'ghost', title: 'Loop (the range if one is selected)', onclick: () => { P.loop = !P.loop;loopBtn.textContent=P.loop?'⟲ Loop on':'⟲ Loop';loopBtn.setAttribute('aria-pressed',P.loop); loopBtn.style.color = P.loop ? 'var(--acc)' : ''; } }, '⟲ Loop');
   const transport = h('div', { class: 'transport' }, h('button', { class: 'ghost', onclick: () => P.step(-1), title: 'Previous frame (←)' }, '◀'), playBtn, h('button', { class: 'ghost', onclick: () => P.step(1), title: 'Next frame (→)' }, '▶'), tcEl, rngEl,
     h('span', { class: 'sp' }), loopBtn, rate, h('button', { class: 'ghost', onclick: () => tl.zoom(0.66), title: 'Zoom out' }, '−'), h('button', { class: 'ghost', onclick: () => tl.fitAll(), title: 'Whole video' }, 'Fit'), h('button', { class: 'ghost', onclick: () => tl.zoom(1.5), title: 'Zoom in' }, '+'));
   const keys = h('div', { class: 'keys', html: '<b>Space</b> play · <b>← →</b> frame · <b>Shift ← →</b> 1 s · <b>J K L</b> back/stop/forward · <b>I O</b> range in/out · <b>Esc</b> clear range · <b>N</b> note · click the picture to pin a note · Shift-drag the timeline for a range · Ctrl-wheel zoom' });
@@ -140,7 +144,7 @@ async function reviewPage(main, id) {
     tl.notes = p.notes; tl.draw(); drawPins();
   };
   const noteEl = n => h('div', { class: 'note ' + n.status + (curNote === n.id ? ' cur' : ''), onclick: () => openNote(n) },
-    n.revision && n.revision!==p.revision?.id ? h('small',{class:'dim'},'Revisi sebelumnya · '+n.revision.slice(0,10)) : null,
+    n.revision && n.revision!==p.revision?.id ? h('small',{class:'dim'},'Revisi sebelumnya · '+n.revision.slice(0,10)+(n.objectId&&!p.revision.data.scenes.some(s=>s.objects.some(o=>o.id===n.objectId))?' · Objek hilang':' · Periksa ulang')) : null,
     h('div', { class: 'h' }, h('span', { class: 't' }, short(n.t) + (n.t2 != null ? '–' + short(n.t2) : '')), n.x != null ? h('span', {}, '◎ '+(n.objectId||'posisi')) : null, n.image ? h('span', {}, n.frame!=null?'f'+n.frame:'▣ frame') : null, h('span', { class: 'st ' + n.status }, n.status)),
     h('div', { class: 'tx' }, n.text),
     editor && n.status!=='done' && n.revision===p.revision.id ? h('button',{class:'to-agent',onclick:e=>{
@@ -151,7 +155,7 @@ async function reviewPage(main, id) {
       n.status !== 'done' ? h('button', { onclick: e => { e.stopPropagation(); setNote(n, { status: 'done' }); } }, '✓ Done') : h('button', { onclick: e => { e.stopPropagation(); setNote(n, { status: 'open' }); } }, 'Reopen'),
       n.status === 'fixed' ? h('button', { onclick: e => { e.stopPropagation(); setNote(n, { status: 'open', reply: 'Not fixed yet — please look again.', by: 'you' }); } }, 'Still wrong') : null,
       h('button', { class: 'ghost', onclick: e => { e.stopPropagation(); if (confirm('Delete this note?')) api(`project/${id}/notes/${n.id}`, { method: 'DELETE' }).then(reload); } }, 'Delete')) : null);
-  const openNote = n => { curNote = n.id; tl.curNote = n.id; P.pause(); P.seek(n.t); if (n.t2 != null) { P.range = [n.t, n.t2]; tl.setRange(P.range); } drawSide(); };
+  const openNote = n => { tab='notes';curNote = n.id; tl.curNote = n.id; P.pause(); P.seek(n.t); if (n.t2 != null) { P.range = [n.t, n.t2]; tl.setRange(P.range); } drawSide(); };
   const setNote = (n, b) => api(`project/${id}/notes/${n.id}`, { method: 'PATCH', body: b }).then(reload);
   const reload = async () => { const q = await api('project/' + id); p.notes = q.notes; p.outputs = q.outputs; p.posterUrl = q.posterUrl; drawSide(); };
   const addNote = async () => {
@@ -215,17 +219,21 @@ async function reviewPage(main, id) {
 
   // render
   const startRender = async () => {
-    if(editor&&!p.revision.data.scenes.length)return;
     if(chat?.comparing())return toast('Terapkan usulan sebelum render.');
     const r = P.range; const label = r ? `the range ${short(r[0])}–${short(r[1])}` : 'the whole video';
-    try { await api('render', { body: { id, revision:p.revision?.id, from: r ? r[0] : 0, to: r ? r[1] : null } }); toast(`Rendering ${label} — see Renders`); } catch (e) { toast(e.message, true); }
+    const submit=async()=>{ await api('render', { body: { id, revision:p.revision?.id, from: r ? r[0] : 0, to: r ? r[1] : null } }); toast(`Rendering ${label} — see Renders`); };
+    try{if(review)await review(submit);else await submit();} catch (e) { toast(e.message, true); }
   };
   const onJob = e => { const j = e.detail; if (j.project !== id || !renderBtn) return; renderBtn.textContent = j.state === 'running' && j.progress ? `● ${j.progress.phase === 'frames' ? Math.round(j.progress.done / j.progress.total * 100) + '%' : j.progress.phase}` : '● Render'; };
-  const onJobs = e => { const j = e.detail.find(x => x.project === id); if (j && j.state === 'done' && renderBtn) { renderBtn.textContent = '● Render'; reload(); } };
+  const onJobs = e => { const j = e.detail.find(x => x.project === id); if(j && renderBtn && ['done','failed','cancelled'].includes(j.state)){
+      renderBtn.textContent='● Render';
+      if(j.state==='done')reload();else if(j.error)toast(j.error,true);
+    } };
 
   // keys
   const onKey = e => {
     if (main.querySelector('dialog[open]'))return;
+    if (e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||(e.key===' '&&e.target.matches('button,a')))return;
     if (e.target.matches('input, textarea, select')||e.target.closest('.agent-chat')) return;
     const k = e.key;
     if (k === ' ') { e.preventDefault(); P.toggle(); }
@@ -234,8 +242,8 @@ async function reviewPage(main, id) {
     else if (k === 'k' || k === 'K') P.pause();
     else if (k === 'l' || k === 'L') { P.setRate(Math.min(2, P.playing ? P.rate * 2 : 1)); P.play(); rate.value = P.rate; }
     else if (k === 'j' || k === 'J') P.seek(P.t - 2);
-    else if (k === 'i' || k === 'I') { P.range = [P.t, Math.max(P.t + 0.1, P.range?.[1] ?? P.dur)]; tl.setRange(P.range); refreshTime(); }
-    else if (k === 'o' || k === 'O') { P.range = [Math.min(P.range?.[0] ?? 0, P.t - 0.1), P.t]; tl.setRange(P.range); refreshTime(); }
+    else if (k === 'i' || k === 'I') { P.range = [Math.min(P.t,P.dur-.1), Math.min(P.dur,Math.max(P.t + 0.1, P.range?.[1] ?? P.dur))]; tl.setRange(P.range); refreshTime(); }
+    else if (k === 'o' || k === 'O') { P.range = [Math.max(0,Math.min(P.range?.[0] ?? 0, P.t - 0.1)), Math.max(.1,P.t)]; tl.setRange(P.range); refreshTime(); }
     else if (k === 'Escape') { P.range = null; pin = null; tl.setRange(null); drawPins(); refreshTime(); }
     else if (k === 'n' || k === 'N') { e.preventDefault(); P.pause(); tab = 'notes'; drawSide(); ta.focus(); }
     else if (k === 'Home') P.seek(0); else if (k === 'End') P.seek(P.dur);
@@ -245,6 +253,7 @@ async function reviewPage(main, id) {
     go:t=>{P.pause();P.range=null;tl.setRange(null);P.seek(t);},
     reopen:()=>{sessionStorage.setItem('resume-'+id,String(P.t));route();}
   });
+  if(editor)review=productionTools({main,h,api,toast,head,p,P,editor,reopen:()=>{sessionStorage.setItem('resume-'+id,String(P.t));route();}});
   if(editor)collection({main,h,api,toast}).actions({head,p,editor,P,reopen:()=>{sessionStorage.setItem('resume-'+id,String(P.t));route();}});
   if(editor)chat=createChat({h,api,p,P,editor,bus,toast,
     reopen:()=>{ sessionStorage.setItem('resume-'+id,String(P.t));route(); },
@@ -258,7 +267,7 @@ async function reviewPage(main, id) {
     if(!tl.words.length)tl.words=tl.shots.map(s=>({s:s.start/p.fps,e:s.end/p.fps,w:s.caption}));
   }
   drawSide(); refreshTime();
-  api(`project/${id}/peaks`).then(pk => { tl.peaks = pk; tl.draw(); }).catch(() => { tl.peaks = { v: [] }; tl.draw(); });
+  api(`project/${id}/peaks`+(editor?'?revision='+p.revision.id:'')).then(pk => { tl.peaks = pk; tl.draw(); }).catch(() => { tl.peaks = { v: [] }; tl.draw(); });
   const onNotes = e => { if (e.detail.id === id) reload(); };
   addEventListener('keydown', onKey); bus.addEventListener('notes', onNotes); bus.addEventListener('job', onJob); bus.addEventListener('jobs', onJobs);
   const onResize = () => requestAnimationFrame(drawPins); addEventListener('resize', onResize);
@@ -273,13 +282,13 @@ function rendersPage(main) {
     ...(jobs.length ? jobs.map(j => {
       const pr = j.progress, pct = j.state === 'done' ? 100 : pr?.total ? pr.done / pr.total * 100 : 0;
       return h('div', { class: 'job' },
-        h('div', { class: 'r1' }, h('a', { class: 'nm', href: '#/p/' + j.project }, j.name), h('span', { class: 'dim mono', style: { fontSize: '12px' } }, j.to != null ? `${short(j.from)}–${short(j.to)}` : 'whole video'), h('span', { style: { flex: 1 } }), h('span', { class: 'st ' + j.state }, j.state),
-          ['queued', 'running'].includes(j.state) ? h('button', { onclick: () => api(`jobs/${j.id}/cancel`, { body: {} }) }, 'Cancel') : null),
+        h('div', { class: 'r1' }, h('a', { class: 'nm', href: '#/p/' + j.project }, j.name),j.revision?h('small',{class:'mono'},j.revision.slice(0,10)):null, h('span', { class: 'dim mono', style: { fontSize: '12px' } }, j.to != null ? `${short(j.from)}–${short(j.to)}` : 'whole video'), h('span', { style: { flex: 1 } }), h('span', { class: 'st ' + j.state }, j.state),
+          ['queued', 'running'].includes(j.state) ? h('button', { onclick: () => api(`jobs/${j.id}/cancel`, { body: {} }) }, 'Cancel') : ['failed','cancelled'].includes(j.state)?h('button',{onclick:()=>api('jobs/'+j.id+'/retry',{body:{}}).catch(e=>toast(e.message,true))},'Coba lagi'):j.out?h('button',{onclick:()=>api('reveal',{body:{file:j.out}}).catch(e=>toast(e.message,true))},'Folder'):null),
         h('div', { class: 'prog' }, h('i', { style: { width: pct + '%' } })),
         h('div', { class: 'info' }, j.state === 'running' && pr ? (pr.phase === 'frames' ? `frame ${pr.done}/${pr.total} · ${pr.speed} fps · about ${short(pr.eta)} left` : pr.phase) : j.error || j.out || ''));
     }) : [h('div', { class: 'empty' }, 'No renders in this session yet.')]));
-  draw(); const t = setInterval(draw, 1000); bus.addEventListener('jobs', draw);
-  return () => { clearInterval(t); bus.removeEventListener('jobs', draw); };
+  draw(); bus.addEventListener('job',draw);bus.addEventListener('jobs',draw);
+  return () => { bus.removeEventListener('job',draw); bus.removeEventListener('jobs', draw); };
 }
 
 // ---------- settings ----------
@@ -297,6 +306,7 @@ async function settingsPage(main) {
     h('h1', { style: { marginTop: '34px' } }, 'Rendering'),
     h('p', { class: 'help' }, 'Parallel chunks per render (each one is a headless Chrome). More is faster but uses more memory.'),
     h('input', { id: 'workers', type: 'number', min: 1, max: 8, value: c.workers, style: { width: '90px' } }),
+    metricsPanel({h,api,toast}),
     h('h1', { style: { marginTop: '34px' } }, 'Make any video work here'),
     h('div', { class: 'help', html: `
       <p><b>Code videos</b> (HTML, canvas, WebGL, three.js, anything in a browser): put an <code>index.html</code> in the project folder and let the page expose a time hook:

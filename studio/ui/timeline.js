@@ -10,7 +10,7 @@ export function createTimeline(host, P, { onSeek, onRange, onNote }) {
   const dur = () => P.dur || 1;
   const fitAll = () => { T.pps = (W - 20) / dur(); T.x0 = 0; };
   const x = t => 10 + (t - T.x0) * T.pps, tAt = px => Math.max(0, Math.min(dur(), T.x0 + (px - 10) / T.pps));
-  const size = () => { const r = host.getBoundingClientRect(); dpr = devicePixelRatio || 1; W = r.width; H = r.height; cv.width = W * dpr; cv.height = H * dpr; if (!T.pps) fitAll(); T.pps = Math.max(T.pps, (W - 20) / dur()); draw(); };
+  const size = () => { const fitted=!T.pps||Math.abs(T.pps*dur()-(W-20))<1; const r = host.getBoundingClientRect(); dpr = devicePixelRatio || 1; W = r.width; H = r.height; cv.width = W * dpr; cv.height = H * dpr; if(fitted)fitAll(); T.pps = Math.max(T.pps, (W - 20) / dur()); draw(); };
   new ResizeObserver(size).observe(host);
   const fmt = s => s >= 60 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : `${s.toFixed(s < 10 && T.pps > 200 ? 1 : 0)}s`;
 

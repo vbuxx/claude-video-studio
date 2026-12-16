@@ -45,7 +45,11 @@ export function registry(root=path.resolve(import.meta.dirname,'../ui/styles')){
 
 export function validate(p,styles){
   check(p?.schemaVersion===1,'Unsupported project version');
-  keys(p,'schemaVersion id title style fps frames seed scenes');
+  keys(p,'schemaVersion id title style fps frames seed scenes'+(Object.hasOwn(p,'voice')?' voice':''));
+  if(p.voice!=null){
+    keys(p.voice,'hash ext samples trimmed');
+    check(/^[a-f0-9]{64}$/.test(p.voice.hash)&&['mp3','wav'].includes(p.voice.ext)&&typeof p.voice.trimmed==='boolean'&&Number.isInteger(p.voice.samples)&&p.voice.samples>0&&p.voice.samples<=p.frames*1600,'Invalid voice');
+  }
   keys(p.style,'id version');
   const m=styles.get(p.style.id);
   check(m && m.version===p.style.version,'Style version unavailable · Pulihkan paket '+p.style.id+' v'+p.style.version+' di studio/ui/styles lalu mulai ulang Studio.');
