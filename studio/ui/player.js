@@ -21,7 +21,7 @@ export function createPlayer(p, host, { onReady = () => { }, onError = () => { }
   if (p.audioUrl && p.kind !== 'video') { audio = new Audio('/' + p.audioUrl); audio.preload = 'auto'; audio.addEventListener('loadedmetadata', () => { if (!P.dur) P.dur = audio.duration; }); }
 
   if (p.kind === 'page') {
-    const f = document.createElement('iframe'); f.src = '/' + p.pageUrl + '?studio=1'; frame.append(f);
+    const f = document.createElement('iframe'); f.src = '/' + p.pageUrl + (p.pageUrl.includes('?')?'&':'?') + 'studio=1'; frame.append(f);
     const started = performance.now();
     const wait = setInterval(() => {
       if (destroyed) return clearInterval(wait);
@@ -47,6 +47,7 @@ export function createPlayer(p, host, { onReady = () => { }, onError = () => { }
             }
           })().finally(() => { pending = null; });
         };
+        P.hit = (x,y) => w.studioHit?.(x,y);
         P.settled = () => pending || Promise.resolve();
         snap = () => {
           if (failed || pending) return null;

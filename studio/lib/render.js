@@ -88,7 +88,7 @@ export async function renderProject(p, { baseUrl, from = 0, to, workers = 3, onP
   const W = p.width || 1920, H = p.height || 1080, f0 = Math.round(from * fps), f1 = Math.round(end * fps), total = f1 - f0;
   const n = Math.max(1, Math.min(workers, Math.ceil(total / (fps * 4)))), per = Math.ceil(total / n);
   const tmp = fs.mkdtempSync(path.join(outDir, '.chunks-')); let doneFrames = 0; const t0 = Date.now();
-  const url = `${baseUrl}/${p.pageUrl}?render=1`;
+  const url = `${baseUrl}/${p.pageUrl}${p.pageUrl.includes('?')?'&':'?'}render=1`;
   const tick = () => { doneFrames++; if (doneFrames % 10 === 0 || doneFrames === total) { const fpsNow = doneFrames / ((Date.now() - t0) / 1000); onProgress({ phase: 'frames', done: doneFrames, total, speed: +fpsNow.toFixed(1), eta: Math.round((total - doneFrames) / fpsNow) }); } };
   try {
     const chunks = Array.from({ length: n }, (_, i) => ({ a: f0 + i * per, b: Math.min(f1, f0 + (i + 1) * per), file: path.join(tmp, `c${String(i).padStart(3, '0')}.mp4`) })).filter(c => c.b > c.a);

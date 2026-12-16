@@ -33,6 +33,19 @@ export function createTimeline(host, P, { onSeek, onRange, onNote }) {
         for (let i = a; i < b && i < v.length; i++) if (v[i] > m) m = v[i];
         const hh = Math.max(1, m / 255 * (wh / 2 - 2)); g.fillStyle = tAt(px) <= P.t ? C.waveOn : C.wave; g.fillRect(px, mid - hh, 1, hh * 2);
       }
+    } else if (T.shots) {
+      for(const [i,shot] of T.shots.entries()){
+        const a=x(shot.start/P.fps), b=x(shot.end/P.fps)-3;
+        if(b<0 || a>W)continue;
+        const current=P.t>=shot.start/P.fps && P.t<shot.end/P.fps;
+        g.fillStyle=current?C.wordOn:C.word;
+        g.fillRect(a,wy+2,b-a,wh-4);
+        g.fillStyle=current?C.acc:C.dim;
+        g.font='bold 12px system-ui';
+        g.fillText(shot.title,a+10,mid-7,b-a-16);
+        g.font='10px monospace';
+        g.fillText('0'+(i+1)+'   '+((shot.end-shot.start)/P.fps).toFixed(1)+'s',a+10,mid+12,b-a-16);
+      }
     } else { g.fillStyle = C.faint; g.fillText(P.ready || T.peaks ? 'no sound' : 'reading sound…', 12, mid); }
     // words
     const [yy, yh] = LANES.words; g.font = '11.5px Inter Tight, Segoe UI, sans-serif';
@@ -51,7 +64,7 @@ export function createTimeline(host, P, { onSeek, onRange, onNote }) {
     });
     // lane labels
     g.font = '600 9.5px JetBrains Mono, Consolas, monospace'; g.fillStyle = C.faint;
-    g.fillText('SOUND', W - 46, LANES.wave[0] + 8); g.fillText('WORDS', W - 46, yy + 6); g.fillText('NOTES', W - 46, ny + 6);
+    if(!T.shots){ g.fillText('SOUND', W - 46, LANES.wave[0] + 8); g.fillText('WORDS', W - 46, yy + 6); } g.fillText('NOTES', W - 46, ny + 6);
     // playhead
     const ph = x(P.t); g.fillStyle = C.acc; g.fillRect(ph - 0.75, 0, 1.5, H); g.beginPath(); g.moveTo(ph - 6, 0); g.lineTo(ph + 6, 0); g.lineTo(ph, 8); g.fill();
   }

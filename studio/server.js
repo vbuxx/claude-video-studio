@@ -3,6 +3,7 @@
 //   node studio/server.js            → http://127.0.0.1:7800
 // Config: studio/config.json { "port": 7800, "workspace": "..", "roots": [{ "path": "videos", "type": "folder" }] }
 import { watchProjects } from './lib/watch.js';
+import {registry, store} from './lib/drift.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,6 +22,20 @@ const loadConfig = () => {
   return { port: +process.env.STUDIO_PORT || c.port || 7800, workspace, roots, workers: c.workers || Math.max(1, Math.min(4, Math.floor(os.cpus().length / 3))), raw: c };
 };
 let CFG = loadConfig();
+const catalog = registry();
+for (const issue of catalog.errors) console.warn('Style unavailable',issue);
+function drift(p,revision) {
+  if (p.cfg.drift !== 1) throw Object.assign(Error('Unsupported project'),{status:422});
+  const db=store(p.dir,catalog.styles);
+  const rev=revision?db.read(revision):db.current();
+  const data=rev.data;
+  if (data.frames!==p.dur*p.fps || data.fps!==p.fps || p.width!==1080 || p.height!==1920)
+    throw Object.assign(Error('Project timing or dimensions mismatch'),{status:422});
+  return {revision:rev,manifest:catalog.styles.get(data.style.id)};
+}
+function inRevision(p,rev){
+  return {...p,pageUrl:p.pageUrl+'?project='+p.id+'&revision='+rev.id};
+}
 
 // ---------- projects ----------
 let projects = [], scannedAt = 0;
@@ -85,7 +100,7 @@ const pump = async () => {
   running = j; j.state = 'running'; j.ctrl = new AbortController(); broadcast('jobs', jobs.map(jobView));
   try {
     const p = find(j.project); if (!p) throw new Error('project is gone');
-    j.out = await renderProject(p, { baseUrl: `http://127.0.0.1:${CFG.port}`, from: j.from, to: j.to, workers: CFG.workers, signal: j.ctrl.signal,
+    j.out = await renderProject(j.snapshot || p, { baseUrl: `http://127.0.0.1:${CFG.port}`, from: j.from, to: j.to, workers: CFG.workers, signal: j.ctrl.signal,
       onProgress: pr => { j.progress = pr; broadcast('job', jobView(j)); } });
     j.state = 'done';
   } catch (e) { j.state = j.ctrl.signal.aborted ? 'cancelled' : 'failed'; j.error = e.message; }
@@ -107,6 +122,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' }); res.write(': hi\n\n');
       clients.add(res); req.on('close', () => clients.delete(res)); return;
     }
+    if (P === '/api/styles') return send(res,200,{styles:[...catalog.styles.values()],errors:catalog.errors});
     if (P === '/api/projects') { if (url.searchParams.has('rescan') || Date.now() - scannedAt > 60000) await rescan(); return send(res, 200, { projects: projects.map(pub), roots: CFG.roots, workspace: CFG.workspace }); }
     if (P === '/api/config' && M === 'POST') {
       const b = await body(req); const c = { ...CFG.raw, ...(b.roots ? { roots: b.roots.map(r => ({ path: r.path, type: r.type === 'project' ? 'project' : 'folder' })) } : {}), ...(b.workers ? { workers: +b.workers } : {}) };
@@ -118,6 +134,7 @@ const server = http.createServer(async (req, res) => {
       const b = await body(req), p = find(b.id); if (!p) return send(res, 404, { error: 'no such project' });
       if (!['page', 'frames'].includes(p.kind)) return send(res, 400, { error: 'this project is already a video' });
       const j = { id: Math.random().toString(36).slice(2, 10), project: p.id, name: p.name, from: +b.from || 0, to: b.to != null ? +b.to : null, state: 'queued', progress: null, at: Date.now() };
+      if (p.cfg.drift) j.snapshot=inRevision(p,drift(p,b.revision).revision);
       jobs.unshift(j); broadcast('jobs', jobs.map(jobView)); pump(); return send(res, 200, jobView(j));
     }
     let m;
@@ -129,8 +146,19 @@ const server = http.createServer(async (req, res) => {
     if ((m = /^\/api\/project\/(\w+)(\/.*)?$/.exec(P))) {
       if (!find(m[1])) await rescan();
       const p = find(m[1]), sub = m[2] || ''; if (!p) return send(res, 404, { error: 'no such project' });
+      if (sub === '/drift' && M === 'GET') return send(res,200,drift(p,url.searchParams.get('revision')));
+      if (sub === '/drift' && M === 'POST') {
+        const request=await body(req);
+        drift(p);
+        const rev=store(p.dir,catalog.styles).commit(request);
+        return send(res,200,{id:rev.id});
+      }
       if (sub === '' && M === 'GET') {
         let words = []; if (p.words) words = normWords(readJSON(path.join(p.dir, p.words), []));
+        if (p.cfg.drift) {
+          const state=drift(p);
+          return send(res,200,{...pub(inRevision(p,state.revision)),...state,words,notes:notesOf(p)});
+        }
         return send(res, 200, { ...pub(p), words, notes: notesOf(p) });
       }
       if (sub === '/peaks') return send(res, 200, await peaks(p) || { v: [] });
@@ -153,6 +181,16 @@ const server = http.createServer(async (req, res) => {
       if (sub === '/notes' && M === 'POST') {
         const b = await body(req), notes = notesOf(p), id = Math.random().toString(36).slice(2, 9);
         const n = { id, t: +b.t || 0, t2: b.t2 != null ? +b.t2 : null, text: String(b.text || '').slice(0, 4000), x: b.x ?? null, y: b.y ?? null, marks: b.marks || null, status: 'open', author: 'you', at: Date.now(), replies: [] };
+        if (p.cfg.drift) {
+          const {revision}=drift(p);
+          if (b.revision!==revision.id) return send(res,409,{error:'Revision changed. Reload before pinning.'});
+          const frame=Math.floor(n.t*p.fps+1e-7);
+          const scene=revision.data.scenes.find(s=>s.start<=frame && frame<s.end);
+          if(!scene || (b.objectId!=null && !scene.objects.some(o=>o.id===b.objectId)) ||
+            ((n.x!=null||n.y!=null) && ![n.x,n.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1)))
+            return send(res,422,{error:'Invalid pin'});
+          Object.assign(n,{frame,sceneId:scene.id,revision:revision.id,objectId:b.objectId??null});
+        }
         const img = saveImage(p, id, b.image); if (img) n.image = img;
         notes.push(n); saveNotes(p, notes); return send(res, 200, n);
       }
@@ -186,7 +224,7 @@ const server = http.createServer(async (req, res) => {
     const f = path.join(UI, P === '/' ? 'index.html' : P);
     if (!isInside(f, UI) || !fs.existsSync(f)) return serveFile(req, res, path.join(UI, 'index.html'));
     return serveFile(req, res, f);
-  } catch (e) { send(res, 500, { error: e.message }); }
+  } catch (e) { send(res, e.status || 500, { error: e.message }); }
 });
 
 // the text handed to Claude: everything it needs to act on the notes without opening the studio

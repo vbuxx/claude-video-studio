@@ -1,4 +1,12 @@
-# Claude Video Studio
+# Drift Studio
+
+Run `node studio/server.js`, then open [Library](http://127.0.0.1:7800) in Chrome. Choose **Bagaimana kereta uap bergerak?** to edit captions, review a Three.js animation and pin objects.
+
+[Phase 1 guide](docs/phase-1/README.md) · [Illustrated History sample](studio/ui/styles/illustrated-history/preview.mp4) · [Phase 0 checks](docs/phase-0/README.md)
+
+![Drift Studio](docs/phase-1/Studio.png)
+
+## Upstream Claude Video Studio documentation
 
 **Watch your Claude-made videos, click on what looks wrong, and let Claude fix it.**
 

@@ -1,4 +1,5 @@
 // Written as Code Studio — browser app. Hash routes: #/ library · #/p/<id> review · #/renders · #/settings
+import { workspace } from './workspace.js';
 import { createPlayer } from './player.js';
 import { createTimeline } from './timeline.js';
 
@@ -81,10 +82,11 @@ async function libraryPage(main) {
 // ---------- review ----------
 async function reviewPage(main, id) {
   let p = await api('project/' + id);
+  let editor;
   const stage = h('div', { class: 'stage' }), tlHost = h('div', { class: 'tl' });
   const msg = h('div', { class: 'msg' }, 'Loading…'); stage.append(msg);
   const P = createPlayer(p, stage, {
-    onReady: () => { msg.remove(); tl.fitAll(); refreshTime(); if (p.kind === 'page' && !p.loose && (P.w !== p.width || P.h !== p.height || Math.abs(P.dur - p.dur) > 0.05)) api(`project/${id}/detected`, { body: { width: P.w, height: P.h, fps: P.fps, dur: P.dur } }).catch(() => { }); setTimeout(savePoster, 1200); },
+    onReady: () => { msg.remove(); tl.fitAll(); if(editor){const time=sessionStorage.getItem("resume-"+id);if(time){sessionStorage.removeItem("resume-"+id);P.seek(+time);}} refreshTime(); if (p.kind === 'page' && !p.loose && (P.w !== p.width || P.h !== p.height || Math.abs(P.dur - p.dur) > 0.05)) api(`project/${id}/detected`, { body: { width: P.w, height: P.h, fps: P.fps, dur: P.dur } }).catch(() => { }); setTimeout(savePoster, 1200); },
     onError: m => { msg.textContent = m; if (!stage.contains(msg)) stage.append(msg); },
   });
   const savePoster = () => { if (p.posterUrl) return; const img = P.snapshot(); if (img) api(`project/${id}/poster`, { body: { image: img } }).catch(() => { }); };
@@ -117,11 +119,18 @@ async function reviewPage(main, id) {
   const tabs = h('div', { class: 'tabs' });
   const outs = h('div', { class: 'outs' });
   const drawSide = () => {
-    tabs.replaceChildren(...[['notes', `Notes ${p.notes.filter(n => n.status !== 'done').length || ''}`], ['renders', `Renders ${p.outputs.length || ''}`]].map(([k, l]) => h('button', { class: tab === k ? 'on' : '', onclick: () => { tab = k; drawSide(); } }, l)));
-    if (tab === 'notes') {
+    tabs.replaceChildren(...[...(editor?[["chat","Chat"]]:[]),['notes', `Notes ${p.notes.filter(n => n.status !== 'done').length || ''}`], ['renders', `Renders ${p.outputs.length || ''}`]].map(([k, l]) => h('button', { class: tab === k ? 'on' : '', onclick: () => { tab = k; drawSide(); } }, l)));
+    if(tab==='chat'){
+      const context=h('div',{class:'context'},
+        h('strong',{},'Konteks proyek'),
+        h('p',{},p.name),h('p',{},p.manifest.title+' · '+p.revision.id.slice(0,10)),
+        h('p',{class:'dim'},'Integrasi agen tersedia di Phase 2. Untuk sekarang, simpan arahan per objek di Notes atau edit caption di kiri.'),
+        h('button',{onclick:()=>{tab='notes';drawSide();ta.focus();}},'Buka Notes'));
+      side.replaceChildren(tabs,context);
+    } else if (tab === 'notes') {
       const open = p.notes.filter(n => n.status === 'open').length; sendBtn.textContent = `Send ${open || ''} note${open === 1 ? '' : 's'} to Claude`; sendBtn.disabled = !open;
       list.replaceChildren(...(p.notes.length ? [...p.notes].sort((a, b) => a.t - b.t).map(noteEl) : [h('div', { class: 'dim', style: { padding: '14px 4px', fontSize: '13px' } }, 'No notes yet. Pause where something is wrong, click the spot in the picture and write what to change.')]));
-      side.replaceChildren(tabs, list, compose, sendBtn);
+      side.replaceChildren(tabs, list, compose, ...(editor?[]:[sendBtn]));
     } else {
       outs.replaceChildren(...(p.outputs.length ? p.outputs.map(o => h('div', { class: 'out' }, h('div', { class: 'n' }, o.rel), h('div', { class: 's' }, `${mb(o.size)} · ${new Date(o.mtime).toLocaleString()}`),
         h('div', { class: 'row', style: { display: 'flex', gap: '6px' } }, h('a', { href: '/' + o.url, target: '_blank' }, h('button', {}, 'Play')), h('button', { onclick: () => api('reveal', { body: { file: o.file } }) }, 'Folder')))) : [h('div', { class: 'dim', style: { fontSize: '13px' } }, canRender ? 'No renders yet. Render the whole video or select a range first.' : 'This project is a video file.')]));
@@ -130,7 +139,8 @@ async function reviewPage(main, id) {
     tl.notes = p.notes; tl.draw(); drawPins();
   };
   const noteEl = n => h('div', { class: 'note ' + n.status + (curNote === n.id ? ' cur' : ''), onclick: () => openNote(n) },
-    h('div', { class: 'h' }, h('span', { class: 't' }, short(n.t) + (n.t2 != null ? '–' + short(n.t2) : '')), n.x != null ? h('span', {}, '◎ pinned') : null, n.image ? h('span', {}, '▣ frame') : null, h('span', { class: 'st ' + n.status }, n.status)),
+    n.revision && n.revision!==p.revision?.id ? h('small',{class:'dim'},'Revisi sebelumnya · '+n.revision.slice(0,10)) : null,
+    h('div', { class: 'h' }, h('span', { class: 't' }, short(n.t) + (n.t2 != null ? '–' + short(n.t2) : '')), n.x != null ? h('span', {}, '◎ '+(n.objectId||'posisi')) : null, n.image ? h('span', {}, n.frame!=null?'f'+n.frame:'▣ frame') : null, h('span', { class: 'st ' + n.status }, n.status)),
     h('div', { class: 'tx' }, n.text),
     ...(n.replies || []).map(r => h('div', { class: 'rep' }, h('b', {}, r.by), r.text)),
     curNote === n.id ? h('div', { class: 'acts' },
@@ -144,10 +154,15 @@ async function reviewPage(main, id) {
     const text = ta.value.trim(); if (!text) { ta.focus(); return; }
     P.pause();
     if (P.range) P.seek(P.range[0]);
+    if(editor && !pin)P.seek(editor.frame()/P.fps);
     await P.settled?.();
-    const image = P.snapshot();
+    const image = pin?.image || P.snapshot();
+    if(editor && !image)return toast('Frame belum siap',true);
     const b = { t: P.range ? P.range[0] : P.t, t2: P.range ? P.range[1] : null, text, x: pin?.x ?? null, y: pin?.y ?? null, image };
-    const n = await api(`project/${id}/notes`, { body: b }); ta.value = ''; pin = null; curNote = n.id; await reload(); toast('Note saved');
+    if(editor) Object.assign(b,{revision:p.revision.id,t:(pin?.frame??editor.frame())/P.fps,objectId:pin?.objectId??null});
+    let n;
+    try {n=await api(`project/${id}/notes`,{body:b});}
+    catch(e){return toast(e.message,true);} ta.value = ''; pin = null; curNote = n.id; refreshTime(); await reload(); toast('Note saved');
   };
   const sendToClaude = async () => {
     const r = await api(`project/${id}/send`, { body: {} });
@@ -162,29 +177,40 @@ async function reviewPage(main, id) {
     stage.querySelectorAll('.pin').forEach(x => x.remove()); if (!P.scale) return;
     const r = stage.getBoundingClientRect(), fr = P.frame.getBoundingClientRect();
     const put = (x, y, cls, label) => stage.append(h('div', { class: 'pin ' + cls, style: { left: (fr.left - r.left + x * fr.width) + 'px', top: (fr.top - r.top + y * fr.height) + 'px' } }, label));
-    p.notes.forEach((n, i) => { if (n.x != null && n.status !== 'done' && Math.abs(n.t - P.t) < 0.5) put(n.x, n.y, 'old', ''); });
-    if (pin) put(pin.x, pin.y, '', '+');
+    p.notes.forEach((n, i) => { if ((!n.revision || n.revision===p.revision?.id) && n.x != null && n.status !== 'done' && Math.abs(n.t - P.t) < 0.5) put(n.x, n.y, 'old', ''); });
+    if (pin && (!editor||editor.frame()===pin.frame)) put(pin.x, pin.y, '', '+');
   };
-  stage.addEventListener('click', e => {
+  stage.addEventListener('click', async e => {
     const fr = P.frame.getBoundingClientRect(); const x = (e.clientX - fr.left) / fr.width, y = (e.clientY - fr.top) / fr.height;
     if (x < 0 || x > 1 || y < 0 || y > 1) return;
-    P.pause(); pin = { x, y }; drawPins(); tab = 'notes'; drawSide(); ta.focus(); refreshTime();
+    P.pause();
+    if(editor){
+      if(!P.ready)return;
+      P.range=null;tl.setRange(null);
+      await P.settled();
+      const hit=P.hit(x,y);
+      if(!hit || hit.revision!==p.revision.id)return toast('Muat ulang revisi.',true);
+      pin={x,y,...hit,image:P.snapshot()};
+    } else pin={x,y};
+    drawPins(); tab = 'notes'; drawSide(); ta.focus(); refreshTime();
   });
 
   // time display
   const refreshTime = () => {
+    editor?.update();
     tcEl.textContent = `${tc(P.t, P.fps)} / ${short(P.dur)}`; playBtn.textContent = P.playing ? '❚❚' : '▶';
     rngEl.textContent = P.range ? `range ${short(P.range[0])}–${short(P.range[1])} (${(P.range[1] - P.range[0]).toFixed(1)} s)` : '';
     where.textContent = `at ${short(P.range ? P.range[0] : P.t)}${P.range ? '–' + short(P.range[1]) : ''}${pin ? ' · pinned spot' : ''}`;
+    if(editor && pin)where.textContent=(pin.objectId||"Posisi")+" · f"+pin.frame;
     if (P.playing) tl.follow(); tl.draw();
   };
-  P.onTime = () => { refreshTime(); if (!P.playing) drawPins(); };
+  P.onTime = () => { if(editor && pin && editor.frame()!==pin.frame){pin=null;drawPins();} refreshTime(); if (!P.playing) drawPins(); };
   P.onState = () => { refreshTime(); drawPins(); };
 
   // render
   const startRender = async () => {
     const r = P.range; const label = r ? `the range ${short(r[0])}–${short(r[1])}` : 'the whole video';
-    try { await api('render', { body: { id, from: r ? r[0] : 0, to: r ? r[1] : null } }); toast(`Rendering ${label} — see Renders`); } catch (e) { toast(e.message, true); }
+    try { await api('render', { body: { id, revision:p.revision?.id, from: r ? r[0] : 0, to: r ? r[1] : null } }); toast(`Rendering ${label} — see Renders`); } catch (e) { toast(e.message, true); }
   };
   const onJob = e => { const j = e.detail; if (j.project !== id || !renderBtn) return; renderBtn.textContent = j.state === 'running' && j.progress ? `● ${j.progress.phase === 'frames' ? Math.round(j.progress.done / j.progress.total * 100) + '%' : j.progress.phase}` : '● Render'; };
   const onJobs = e => { const j = e.detail.find(x => x.project === id); if (j && j.state === 'done' && renderBtn) { renderBtn.textContent = '● Render'; reload(); } };
@@ -206,13 +232,22 @@ async function reviewPage(main, id) {
     else if (k === 'Home') P.seek(0); else if (k === 'End') P.seek(P.dur);
   };
 
-  main.append(h('div', { class: 'rv' }, head, stage, side, dock));
+  if(p.revision)editor=workspace({p,P,h,api,toast,
+    go:t=>{P.pause();P.range=null;tl.setRange(null);P.seek(t);},
+    reopen:()=>{sessionStorage.setItem('resume-'+id,String(P.t));route();}
+  });
+  main.append(h('div', { class:editor?'rv production':'rv' }, head,editor?.rail,stage,side,dock));
   const tl = createTimeline(tlHost, P, { onSeek: t => { P.pause(); P.seek(t); }, onRange: r => { P.range = r; refreshTime(); }, onNote: openNote });
-  tl.words = p.words || []; drawSide(); refreshTime();
+  tl.words = p.words || [];
+  if(editor){
+    tl.shots=p.revision.data.scenes;
+    if(!tl.words.length)tl.words=tl.shots.map(s=>({s:s.start/p.fps,e:s.end/p.fps,w:s.caption}));
+  }
+  drawSide(); refreshTime();
   api(`project/${id}/peaks`).then(pk => { tl.peaks = pk; tl.draw(); }).catch(() => { tl.peaks = { v: [] }; tl.draw(); });
   const onNotes = e => { if (e.detail.id === id) reload(); };
   addEventListener('keydown', onKey); bus.addEventListener('notes', onNotes); bus.addEventListener('job', onJob); bus.addEventListener('jobs', onJobs);
-  const onResize = () => drawPins(); addEventListener('resize', onResize);
+  const onResize = () => requestAnimationFrame(drawPins); addEventListener('resize', onResize);
   return () => { P.destroy(); removeEventListener('keydown', onKey); removeEventListener('resize', onResize); bus.removeEventListener('notes', onNotes); bus.removeEventListener('job', onJob); bus.removeEventListener('jobs', onJobs); };
 }
 

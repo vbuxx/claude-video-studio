@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "id": "kereta-uap",
+  "title": "Bagaimana kereta uap bergerak?",
+  "style": {
+    "id": "illustrated-history",
+    "version": "1.0.0"
+  },
+  "fps": 30,
+  "frames": 480,
+  "seed": 1814,
+  "scenes": [
+    {
+      "id": "s01",
+      "start": 0,
+      "end": 120,
+      "title": "Di stasiun",
+      "caption": "Apa yang menggerakkan kereta uap?",
+      "action": "station",
+      "camera": {
+        "dolly": 1.6
+      },
+      "objects": [
+        {
+          "id": "train-01",
+          "component": "train",
+          "scale": 1,
+          "asset": null
+        },
+        {
+          "id": "driver-01",
+          "component": "driver",
+          "scale": 1,
+          "asset": "conductor"
+        },
+        {
+          "id": "platform-01",
+          "component": "platform",
+          "scale": 1,
+          "asset": null
+        },
+        {
+          "id": "track-01",
+          "component": "track",
+          "scale": 1,
+          "asset": null
+        },
+        {
+          "id": "forest-01",
+          "component": "forest",
+          "scale": 1,
+          "asset": null
+        }
+      ]
+    },
+    {
+      "id": "s02",
+      "start": 120,
+      "end": 240,
+      "title": "Ketel mendidih",
+      "caption": "Api memanaskan air hingga menjadi uap.",
+      "action": "heat",
+      "camera": {
+        "dolly": 0.6
+      },
+      "objects": [
+        {
+          "id": "boiler-02",
+          "component": "boiler",
+          "scale": 1,
+          "asset": null
+        }
+      ]
+    },
+    {
+      "id": "s03",
+      "start": 240,
+      "end": 360,
+      "title": "Tenaga uap",
+      "caption": "Uap bertekanan mendorong piston.",
+      "action": "push",
+      "camera": {
+        "dolly": 0.4
+      },
+      "objects": [
+        {
+          "id": "piston-03",
+          "component": "piston",
+          "scale": 1,
+          "asset": null
+        }
+      ]
+    },
+    {
+      "id": "s04",
+      "start": 360,
+      "end": 480,
+      "title": "Roda berputar",
+      "caption": "Batang penghubung memutar roda kereta.",
+      "action": "ride",
+      "camera": {
+        "dolly": 1.2
+      },
+      "objects": [
+        {
+          "id": "train-04",
+          "component": "train",
+          "scale": 1,
+          "asset": null
+        },
+        {
+          "id": "driver-04",
+          "component": "driver",
+          "scale": 1,
+          "asset": "conductor"
+        },
+        {
+          "id": "track-04",
+          "component": "track",
+          "scale": 1,
+          "asset": null
+        },
+        {
+          "id": "forest-04",
+          "component": "forest",
+          "scale": 1,
+          "asset": null
+        }
+      ]
+    }
+  ]
+}
