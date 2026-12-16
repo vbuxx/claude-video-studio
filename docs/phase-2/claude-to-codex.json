@@ -1,0 +1,114 @@
+{
+  "name": "claude-to-codex",
+  "agents": [
+    {
+      "id": "codex",
+      "label": "Codex",
+      "login": "codex login",
+      "state": "ready",
+      "version": "codex-cli 0.172.0"
+    },
+    {
+      "id": "claude",
+      "label": "Claude Code",
+      "login": "claude auth login",
+      "state": "ready",
+      "version": "2.1.332 (Claude Code)"
+    }
+  ],
+  "runs": [
+    {
+      "provider": "claude",
+      "base": "initial",
+      "elapsedMs": 9574,
+      "events": [
+        "system",
+        "system",
+        "system",
+        "system",
+        "system",
+        "system",
+        "assistant",
+        "assistant",
+        "rate_limit_event",
+        "result"
+      ],
+      "answer": {
+        "cards": [
+          {
+            "title": "Kenalan dengan Lokomotif",
+            "caption": "Ini lokomotif uap. Ia bergerak dengan api dan air!",
+            "action": "station",
+            "frames": 120
+          },
+          {
+            "title": "Api Memanaskan Ketel",
+            "caption": "Api memanaskan air di ketel hingga menjadi uap panas.",
+            "action": "heat",
+            "frames": 120
+          },
+          {
+            "title": "Uap Mendorong Piston",
+            "caption": "Uap mendorong piston maju mundur, piston memutar roda.",
+            "action": "push",
+            "frames": 120
+          },
+          {
+            "title": "Kereta Melaju!",
+            "caption": "Roda berputar, kereta melaju membawa penumpang. Tut tut!",
+            "action": "ride",
+            "frames": 120
+          }
+        ]
+      }
+    },
+    {
+      "provider": "codex",
+      "base": "r-65b9c049-0b35-4a5e-96c5-877357850c3a",
+      "elapsedMs": 8060,
+      "events": [
+        "thread.started",
+        "turn.started",
+        "item.completed",
+        "turn.completed"
+      ],
+      "answer": {
+        "operations": [
+          {
+            "op": "setScale",
+            "sceneId": "s01",
+            "objectId": "train-01",
+            "value": 1.1
+          }
+        ]
+      }
+    }
+  ],
+  "revision": "r-c6dd59ed-2e31-4cb8-b44e-a244bb4683dd",
+  "pin": {
+    "objectId": "train-01",
+    "sceneId": "s01",
+    "revision": "r-65b9c049-0b35-4a5e-96c5-877357850c3a",
+    "frame": 42
+  },
+  "unchangedScenes": [
+    "49405f7b079ef8a772d9a326298a97054c6c00ff3ccdd9514e000f5bd2bd0a43",
+    "d1047f91af8cfc097cdce7a1033e861a64a9ac8e89bea7af4bfce4faee939f94",
+    "2413295f01ad68f1140a8a964dd06c7ebf468845a415fe725ec3e0a5d8b904e8"
+  ],
+  "briefHash": "dd59475feb778825c1b51375b7b6d3aafa06da5c97d464170c486214e5f66842",
+  "style": {
+    "id": "illustrated-history",
+    "version": "1.0.0"
+  },
+  "onlyChange": "train-01.scale 1 → 1.10",
+  "renderMs": 66306,
+  "media": {
+    "codec_name": "h264",
+    "width": 1080,
+    "height": 1920,
+    "r_frame_rate": "30/1",
+    "duration": "16.000000",
+    "nb_frames": "480"
+  }
+}

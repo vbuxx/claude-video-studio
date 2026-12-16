@@ -1,4 +1,5 @@
 // Written as Code Studio — browser app. Hash routes: #/ library · #/p/<id> review · #/renders · #/settings
+import { createChat } from './chat.js';
 import { workspace } from './workspace.js';
 import { createPlayer } from './player.js';
 import { createTimeline } from './timeline.js';
@@ -14,8 +15,10 @@ const h = (tag, attrs = {}, ...kids) => {
   for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : String(c));
   return el;
 };
+const session=fetch('/api/session').then(r=>r.json());
 const api = async (url, opts = {}) => {
-  const r = await fetch('/api/' + url, opts.body ? { method: opts.method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opts.body) } : opts);
+  const headers={'x-drift-session':(await session).session};
+  const r=await fetch('/api/'+url,opts.body?{method:opts.method||'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(opts.body)}:{...opts,headers});
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j;
 };
 let toastT; const toast = (m, err) => { const t = $('#toast'); t.textContent = m; t.className = 'on' + (err ? ' err' : ''); clearTimeout(toastT); toastT = setTimeout(() => t.className = '', 3200); };
@@ -28,7 +31,7 @@ const STATUSES = ['draft', 'review', 'approved', 'published'];
 // live updates from the server
 const bus = new EventTarget();
 const es = new EventSource('/api/events');
-for (const ev of ['projects', 'notes', 'jobs', 'job']) es.addEventListener(ev, e => bus.dispatchEvent(new CustomEvent(ev, { detail: JSON.parse(e.data) })));
+for (const ev of ['projects', 'notes', 'jobs', 'job', 'agent']) es.addEventListener(ev, e => bus.dispatchEvent(new CustomEvent(ev, { detail: JSON.parse(e.data) })));
 let jobs = []; const jobBadge = () => { const n = jobs.filter(j => j.state === 'running' || j.state === 'queued').length; $('#jobBadge').hidden = !n; $('#jobBadge').textContent = n; };
 bus.addEventListener('jobs', e => { jobs = e.detail; jobBadge(); });
 bus.addEventListener('job', e => { const i = jobs.findIndex(j => j.id === e.detail.id); if (i >= 0) jobs[i] = e.detail; });
@@ -82,7 +85,7 @@ async function libraryPage(main) {
 // ---------- review ----------
 async function reviewPage(main, id) {
   let p = await api('project/' + id);
-  let editor;
+  let editor,chat;
   const stage = h('div', { class: 'stage' }), tlHost = h('div', { class: 'tl' });
   const msg = h('div', { class: 'msg' }, 'Loading…'); stage.append(msg);
   const P = createPlayer(p, stage, {
@@ -110,25 +113,21 @@ async function reviewPage(main, id) {
   const dock = h('div', { class: 'dock' }, transport, tlHost, keys);
 
   // side: notes / renders
-  let tab = 'notes', pin = null, curNote = null;
+  let tab = p.revision?'chat':'notes', pin = null, curNote = null;
   const side = h('div', { class: 'side' }), list = h('div', { class: 'list' });
   const ta = h('textarea', { placeholder: 'What should change here? (Enter to save, Shift+Enter new line)' });
   const where = h('span', { class: 'where' });
   const compose = h('div', { class: 'compose' }, ta, h('div', { class: 'row' }, where, h('button', { class: 'acc', onclick: () => addNote() }, 'Add note')));
-  const sendBtn = h('button', { class: 'acc send', onclick: () => sendToClaude() }, 'Send notes to Claude');
+  const sendBtn = h('button', { class: 'acc send', onclick: () => sendToMCP() }, 'Send notes to MCP');
   const tabs = h('div', { class: 'tabs' });
   const outs = h('div', { class: 'outs' });
   const drawSide = () => {
     tabs.replaceChildren(...[...(editor?[["chat","Chat"]]:[]),['notes', `Notes ${p.notes.filter(n => n.status !== 'done').length || ''}`], ['renders', `Renders ${p.outputs.length || ''}`]].map(([k, l]) => h('button', { class: tab === k ? 'on' : '', onclick: () => { tab = k; drawSide(); } }, l)));
+    if(tab!=='chat')chat?.hide();
     if(tab==='chat'){
-      const context=h('div',{class:'context'},
-        h('strong',{},'Konteks proyek'),
-        h('p',{},p.name),h('p',{},p.manifest.title+' · '+p.revision.id.slice(0,10)),
-        h('p',{class:'dim'},'Integrasi agen tersedia di Phase 2. Untuk sekarang, simpan arahan per objek di Notes atau edit caption di kiri.'),
-        h('button',{onclick:()=>{tab='notes';drawSide();ta.focus();}},'Buka Notes'));
-      side.replaceChildren(tabs,context);
+      side.replaceChildren(tabs,chat.root);
     } else if (tab === 'notes') {
-      const open = p.notes.filter(n => n.status === 'open').length; sendBtn.textContent = `Send ${open || ''} note${open === 1 ? '' : 's'} to Claude`; sendBtn.disabled = !open;
+      const open = p.notes.filter(n => n.status === 'open').length; sendBtn.textContent = `Send ${open || ''} note${open === 1 ? '' : 's'} to MCP`; sendBtn.disabled = !open;
       list.replaceChildren(...(p.notes.length ? [...p.notes].sort((a, b) => a.t - b.t).map(noteEl) : [h('div', { class: 'dim', style: { padding: '14px 4px', fontSize: '13px' } }, 'No notes yet. Pause where something is wrong, click the spot in the picture and write what to change.')]));
       side.replaceChildren(tabs, list, compose, ...(editor?[]:[sendBtn]));
     } else {
@@ -142,6 +141,9 @@ async function reviewPage(main, id) {
     n.revision && n.revision!==p.revision?.id ? h('small',{class:'dim'},'Revisi sebelumnya · '+n.revision.slice(0,10)) : null,
     h('div', { class: 'h' }, h('span', { class: 't' }, short(n.t) + (n.t2 != null ? '–' + short(n.t2) : '')), n.x != null ? h('span', {}, '◎ '+(n.objectId||'posisi')) : null, n.image ? h('span', {}, n.frame!=null?'f'+n.frame:'▣ frame') : null, h('span', { class: 'st ' + n.status }, n.status)),
     h('div', { class: 'tx' }, n.text),
+    editor && n.status!=='done' && n.revision===p.revision.id ? h('button',{class:'to-agent',onclick:e=>{
+      e.stopPropagation();chat.selectNote(n);
+    }},'Buka di Chat') : null,
     ...(n.replies || []).map(r => h('div', { class: 'rep' }, h('b', {}, r.by), r.text)),
     curNote === n.id ? h('div', { class: 'acts' },
       n.status !== 'done' ? h('button', { onclick: e => { e.stopPropagation(); setNote(n, { status: 'done' }); } }, '✓ Done') : h('button', { onclick: e => { e.stopPropagation(); setNote(n, { status: 'open' }); } }, 'Reopen'),
@@ -164,10 +166,10 @@ async function reviewPage(main, id) {
     try {n=await api(`project/${id}/notes`,{body:b});}
     catch(e){return toast(e.message,true);} ta.value = ''; pin = null; curNote = n.id; refreshTime(); await reload(); toast('Note saved');
   };
-  const sendToClaude = async () => {
+  const sendToMCP = async () => {
     const r = await api(`project/${id}/send`, { body: {} });
-    try { await navigator.clipboard.writeText(r.prompt); toast(`${r.count} note${r.count === 1 ? '' : 's'} sent · also copied — paste into Claude if it isn't connected`); }
-    catch { toast(`${r.count} notes marked as sent to Claude`); }
+    try { await navigator.clipboard.writeText(r.prompt); toast(`${r.count} note${r.count === 1 ? '' : 's'} sent · also copied — paste into your agent if needed`); }
+    catch { toast(`${r.count} notes marked as sent to MCP`); }
     reload();
   };
   ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addNote(); } if (e.key === 'Escape') { ta.blur(); } e.stopPropagation(); });
@@ -181,6 +183,7 @@ async function reviewPage(main, id) {
     if (pin && (!editor||editor.frame()===pin.frame)) put(pin.x, pin.y, '', '+');
   };
   stage.addEventListener('click', async e => {
+    if(chat?.comparing())return toast('Kembali ke versi awal untuk memasang pin.');
     const fr = P.frame.getBoundingClientRect(); const x = (e.clientX - fr.left) / fr.width, y = (e.clientY - fr.top) / fr.height;
     if (x < 0 || x > 1 || y < 0 || y > 1) return;
     P.pause();
@@ -197,7 +200,7 @@ async function reviewPage(main, id) {
 
   // time display
   const refreshTime = () => {
-    editor?.update();
+    editor?.update();chat?.update();
     tcEl.textContent = `${tc(P.t, P.fps)} / ${short(P.dur)}`; playBtn.textContent = P.playing ? '❚❚' : '▶';
     rngEl.textContent = P.range ? `range ${short(P.range[0])}–${short(P.range[1])} (${(P.range[1] - P.range[0]).toFixed(1)} s)` : '';
     where.textContent = `at ${short(P.range ? P.range[0] : P.t)}${P.range ? '–' + short(P.range[1]) : ''}${pin ? ' · pinned spot' : ''}`;
@@ -209,6 +212,7 @@ async function reviewPage(main, id) {
 
   // render
   const startRender = async () => {
+    if(chat?.comparing())return toast('Terapkan usulan sebelum render.');
     const r = P.range; const label = r ? `the range ${short(r[0])}–${short(r[1])}` : 'the whole video';
     try { await api('render', { body: { id, revision:p.revision?.id, from: r ? r[0] : 0, to: r ? r[1] : null } }); toast(`Rendering ${label} — see Renders`); } catch (e) { toast(e.message, true); }
   };
@@ -217,7 +221,7 @@ async function reviewPage(main, id) {
 
   // keys
   const onKey = e => {
-    if (e.target.matches('input, textarea, select')) return;
+    if (e.target.matches('input, textarea, select')||e.target.closest('.agent-chat')) return;
     const k = e.key;
     if (k === ' ') { e.preventDefault(); P.toggle(); }
     else if (k === 'ArrowLeft') { e.preventDefault(); e.shiftKey ? P.seek(P.t - 1) : P.step(-1); }
@@ -236,6 +240,10 @@ async function reviewPage(main, id) {
     go:t=>{P.pause();P.range=null;tl.setRange(null);P.seek(t);},
     reopen:()=>{sessionStorage.setItem('resume-'+id,String(P.t));route();}
   });
+  if(editor)chat=createChat({h,api,p,P,editor,bus,toast,
+    reopen:()=>{ sessionStorage.setItem('resume-'+id,String(P.t));route(); },
+    showChat:()=>{tab='chat';drawSide();}
+  });
   main.append(h('div', { class:editor?'rv production':'rv' }, head,editor?.rail,stage,side,dock));
   const tl = createTimeline(tlHost, P, { onSeek: t => { P.pause(); P.seek(t); }, onRange: r => { P.range = r; refreshTime(); }, onNote: openNote });
   tl.words = p.words || [];
@@ -248,7 +256,7 @@ async function reviewPage(main, id) {
   const onNotes = e => { if (e.detail.id === id) reload(); };
   addEventListener('keydown', onKey); bus.addEventListener('notes', onNotes); bus.addEventListener('job', onJob); bus.addEventListener('jobs', onJobs);
   const onResize = () => requestAnimationFrame(drawPins); addEventListener('resize', onResize);
-  return () => { P.destroy(); removeEventListener('keydown', onKey); removeEventListener('resize', onResize); bus.removeEventListener('notes', onNotes); bus.removeEventListener('job', onJob); bus.removeEventListener('jobs', onJobs); };
+  return () => { chat?.destroy();P.destroy(); removeEventListener('keydown', onKey); removeEventListener('resize', onResize); bus.removeEventListener('notes', onNotes); bus.removeEventListener('job', onJob); bus.removeEventListener('jobs', onJobs); };
 }
 
 // ---------- renders ----------

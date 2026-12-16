@@ -83,6 +83,8 @@ try{
   const first=await api(endpoint);
   assert.equal(first.revision.data.scenes[1].caption,'Uap mengembang di ketel.');
   await page.reload();await ready();
+  assert.equal((await api(endpoint)).notes.length,3);
+  await page.locator('.tabs button').filter({hasText:'Notes'}).click();
   assert.equal(await page.locator('.note').count(),3);
   await page.getByText('Urungkan',{exact:true}).click();
   await page.waitForFunction(id=>{const src=document.querySelector('iframe')?.src;return src?.includes('revision=r-')&&!src.includes(id);},first.revision.id);

@@ -9,7 +9,7 @@ Open **Bagaimana kereta uap bergerak?** in Library after starting the local serv
 1. Click a scene to seek. Select the first scene and click the locomotive. Notes shows train-01 and the frame number. Click the sky for a position-only note. Press Enter to save a note with its screenshot.
 2. Change one or more captions. **Simpan revisi** persists edits together and restores the playhead. Unsaved captions are drafts. Reopening the page discards them. **Urungkan** publishes a new revision with the previous edit's content. Older notes keep their original revision reference.
 3. Render the active revision with **Render**. Open the result in Renders. The four scenes take 4 seconds each. This fixture has no narration or soundtrack.
-4. Chat shows project context only. CLI execution belongs to Phase 2. Imported upstream projects retain their original review workflow.
+4. Phase 1 displayed context only. See the [Phase 2 guide](../phase-2/README.md) for live CLI execution. Imported upstream projects retain their original review workflow.
 
 ## Implementation and limits
 

@@ -4,6 +4,9 @@
 // Config: studio/config.json { "port": 7800, "workspace": "..", "roots": [{ "path": "videos", "type": "folder" }] }
 import { watchProjects } from './lib/watch.js';
 import {registry, store} from './lib/drift.js';
+import { manager } from './lib/agents/manager.js';
+import { detect } from './lib/agents/providers.js';
+import {randomUUID} from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,6 +26,20 @@ const loadConfig = () => {
 };
 let CFG = loadConfig();
 const catalog = registry();
+const agents = new Map();
+const session=randomUUID();
+function agentFor(p){
+  const key=fs.realpathSync(p.dir);
+  if(!agents.has(key))agents.set(key,manager(key,catalog.styles,{notify:()=>broadcast('agent',{id:p.id})}));
+  return agents.get(key);
+}
+const permissions=JSON.parse(process.env.DRIFT_MCP_SESSIONS || '{}');
+function mcpGrant(req,p,cap){
+  const token=req.headers['x-studio-key'];
+  const grant=token && Object.hasOwn(permissions,token) && permissions[token];
+  if(!grant || grant.project!==p.id || !grant.allow?.includes(cap))throw Object.assign(Error('MCP permission required'),{status:403});
+  return ['codex','claude'].includes(grant.actor)?grant.actor:'external';
+}
 for (const issue of catalog.errors) console.warn('Style unavailable',issue);
 function drift(p,revision) {
   if (p.cfg.drift !== 1) throw Object.assign(Error('Unsupported project'),{status:422});
@@ -112,44 +129,78 @@ const body = req => new Promise((res, rej) => { let b = ''; req.on('data', d => 
 const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://x'), P = decodeURIComponent(url.pathname), M = req.method;
+  const url = new URL(req.url, 'http://x'), M = req.method;
+  let P;
+  try { P=decodeURIComponent(url.pathname); } catch { return send(res,400,{error:'Invalid path'}); }
   // only this machine, only our own pages may call the API
-  const host = (req.headers.host || '').split(':')[0];
-  if (!['127.0.0.1', 'localhost'].includes(host)) { res.writeHead(403); return res.end('forbidden'); }
-  if (M !== 'GET' && M !== 'HEAD' && req.headers.origin && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(req.headers.origin)) { res.writeHead(403); return res.end('forbidden'); }
+  const origin='http://'+req.headers.host;
+  const browser=req.headers.origin===origin;
+  const trustedUI=browser && req.headers['x-drift-session']===session;
+  if(!['127.0.0.1','localhost'].some(h=>req.headers.host===h+':'+CFG.port) ||
+    (req.headers.origin && !browser) || (req.headers['sec-fetch-site']==='cross-site' && P.startsWith('/api/')))
+    return send(res,403,{error:'Origin ditolak'});
   try {
+    const key=req.headers['x-studio-key'];
+    const grant=key && Object.hasOwn(permissions,key) && permissions[key];
+    if(key){
+      if(!grant || !/^\w+$/.test(grant.project))return send(res,403,{error:'Unknown MCP session'});
+      const own='/api/project/'+grant.project;
+      const ok=(M==='GET' && ['/api/projects','/api/jobs',own].includes(P)) ||
+        (M==='POST' && P==='/api/render') ||
+        (M==='PATCH' && P.startsWith(own+'/notes/'));
+      if(!ok)return send(res,403,{error:'Outside MCP scope'});
+    }
+    if(['/api/config','/api/reveal'].includes(P) && M==='POST' && !trustedUI)
+      return send(res,403,{error:'Editor session required'});
+    if(P==='/api/session' && M==='GET')return send(res,200,{session});
+    if(P==='/api/agents' && M==='GET')return send(res,200,await Promise.all(['codex','claude'].map(id=>detect(id))));
     if (P === '/api/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' }); res.write(': hi\n\n');
       clients.add(res); req.on('close', () => clients.delete(res)); return;
     }
     if (P === '/api/styles') return send(res,200,{styles:[...catalog.styles.values()],errors:catalog.errors});
-    if (P === '/api/projects') { if (url.searchParams.has('rescan') || Date.now() - scannedAt > 60000) await rescan(); return send(res, 200, { projects: projects.map(pub), roots: CFG.roots, workspace: CFG.workspace }); }
+    if (P === '/api/projects') { if (url.searchParams.has('rescan') || Date.now() - scannedAt > 60000) await rescan(); return send(res, 200, { projects: projects.filter(p=>!grant||p.id===grant.project).map(pub), ...(!grant?{roots:CFG.roots,workspace:CFG.workspace}:{}) }); }
     if (P === '/api/config' && M === 'POST') {
       const b = await body(req); const c = { ...CFG.raw, ...(b.roots ? { roots: b.roots.map(r => ({ path: r.path, type: r.type === 'project' ? 'project' : 'folder' })) } : {}), ...(b.workers ? { workers: +b.workers } : {}) };
       writeJSON(CONFIG, c); CFG = loadConfig(); watchRoots(); await rescan(); broadcast('projects', {}); return send(res, 200, { roots: CFG.roots, workers: CFG.workers });
     }
     if (P === '/api/config') return send(res, 200, { roots: CFG.roots, workspace: CFG.workspace, workers: CFG.workers, port: CFG.port });
-    if (P === '/api/jobs' && M === 'GET') return send(res, 200, jobs.map(jobView));
+    if (P === '/api/jobs' && M === 'GET') return send(res,200,jobs.filter(j=>!grant||j.project===grant.project).map(jobView));
     if (P === '/api/render' && M === 'POST') {
       const b = await body(req), p = find(b.id); if (!p) return send(res, 404, { error: 'no such project' });
       if (!['page', 'frames'].includes(p.kind)) return send(res, 400, { error: 'this project is already a video' });
       const j = { id: Math.random().toString(36).slice(2, 10), project: p.id, name: p.name, from: +b.from || 0, to: b.to != null ? +b.to : null, state: 'queued', progress: null, at: Date.now() };
+      if(grant || (p.cfg.drift && !trustedUI))mcpGrant(req,p,'render');
       if (p.cfg.drift) j.snapshot=inRevision(p,drift(p,b.revision).revision);
       jobs.unshift(j); broadcast('jobs', jobs.map(jobView)); pump(); return send(res, 200, jobView(j));
     }
     let m;
     if ((m = /^\/api\/jobs\/(\w+)\/cancel$/.exec(P)) && M === 'POST') {
       const j = jobs.find(x => x.id === m[1]); if (!j) return send(res, 404, {});
+      if(!trustedUI)return send(res,403,{error:'Editor session required'});
       if (j.state === 'queued') j.state = 'cancelled'; else if (j.state === 'running') j.ctrl.abort();
       broadcast('jobs', jobs.map(jobView)); return send(res, 200, jobView(j));
     }
     if ((m = /^\/api\/project\/(\w+)(\/.*)?$/.exec(P))) {
       if (!find(m[1])) await rescan();
       const p = find(m[1]), sub = m[2] || ''; if (!p) return send(res, 404, { error: 'no such project' });
-      if (sub === '/drift' && M === 'GET') return send(res,200,drift(p,url.searchParams.get('revision')));
+      if (sub === '/runs') {
+        drift(p);
+        if(req.headers['x-drift-session']!==session || (M!=='GET'&&!trustedUI))return send(res,403,{error:'Sesi tidak valid. Muat ulang.'});
+        const runs=agentFor(p);
+        if(M==='GET')return send(res,200,runs.state());
+        if(M==='POST')return send(res,200,runs.action(await body(req),notesOf(p)));
+      }
+      if (sub === '/drift' && M === 'GET'){
+        const data=drift(p,url.searchParams.get('revision'));
+        if(url.searchParams.has('proposal'))data.revision=agentFor(p).preview(url.searchParams.get('proposal'));
+        return send(res,200,data);
+      }
       if (sub === '/drift' && M === 'POST') {
+        if(!trustedUI)return send(res,403,{error:'Hanya editor lokal dapat menyimpan.'});
         const request=await body(req);
         drift(p);
+        if(agentFor(p).locked())return send(res,409,{error:'Selesaikan usulan agen lebih dulu.'});
         const rev=store(p.dir,catalog.styles).commit(request);
         return send(res,200,{id:rev.id});
       }
@@ -178,6 +229,8 @@ const server = http.createServer(async (req, res) => {
         if (p.loose) return send(res, 400, { error: 'loose files have no status' });
         const b = await body(req), f = path.join(p.dir, 'studio.json'), c = readJSON(f, {}) || {}; c.status = String(b.status || 'draft'); writeJSON(f, c); await rescan(); broadcast('projects', {}); return send(res, 200, { status: c.status });
       }
+      if(p.cfg.drift && !trustedUI && ['/notes','/status','/send','/detected','/poster'].includes(sub))
+        return send(res,403,{error:'Editor session required'});
       if (sub === '/notes' && M === 'POST') {
         const b = await body(req), notes = notesOf(p), id = Math.random().toString(36).slice(2, 9);
         const n = { id, t: +b.t || 0, t2: b.t2 != null ? +b.t2 : null, text: String(b.text || '').slice(0, 4000), x: b.x ?? null, y: b.y ?? null, marks: b.marks || null, status: 'open', author: 'you', at: Date.now(), replies: [] };
@@ -196,13 +249,17 @@ const server = http.createServer(async (req, res) => {
       }
       if ((m = /^\/notes\/(\w+)$/.exec(sub))) {
         const notes = notesOf(p), i = notes.findIndex(n => n.id === m[1]); if (i < 0) return send(res, 404, {});
+        const actor=trustedUI?'creator':(p.cfg.drift||grant)?mcpGrant(req,p,'reply'):'external';
+        if(actor!=='creator'&&M!=='PATCH')return send(res,403,{error:'Reply only'});
         if (M === 'DELETE') { const [n] = notes.splice(i, 1); if (n.image) fs.rm(n.image, { force: true }, () => { }); saveNotes(p, notes); return send(res, 200, {}); }
         const b = await body(req), n = notes[i];
+        if(actor!=='creator' && (grant||p.cfg.drift) && (!b.reply || b.text!=null || !['open','fixed'].includes(b.status)))
+          return send(res,403,{error:'Only the creator can close notes'});
         if (b.text != null) n.text = String(b.text); if (b.status) n.status = String(b.status);
-        if (b.reply) n.replies.push({ by: b.by || 'claude', text: String(b.reply), at: Date.now() });
+        if (b.reply) n.replies.push({ by: actor, text: String(b.reply), at: Date.now() });
         saveNotes(p, notes); return send(res, 200, n);
       }
-      if (sub === '/send' && M === 'POST') { // mark open notes as sent to Claude and return the hand-off text
+      if (sub === '/send' && M === 'POST') { // mark open notes as sent to an agent and return the hand-off text
         const notes = notesOf(p), open = notes.filter(n => n.status === 'open'); open.forEach(n => n.status = 'sent'); saveNotes(p, notes);
         return send(res, 200, { count: open.length, prompt: handoff(p, open) });
       }
@@ -216,10 +273,21 @@ const server = http.createServer(async (req, res) => {
     }
     if (P.startsWith('/api/')) return send(res, 404, { error: 'unknown api' });
 
-    // workspace files (pages, their shared engines, audio, renders): /w/<path inside the workspace>
-    if (P.startsWith('/w/')) { const f = path.join(CFG.workspace, P.slice(3)); if (!isInside(f, CFG.workspace) || /[\\/]\.studio[\\/]notes/.test(f)) { res.writeHead(403); return res.end(); } return serveFile(req, res, f); }
-    // projects outside the workspace: /f/<id>/<path inside the project>
-    if ((m = /^\/f\/(\w+)\/(.*)$/.exec(P))) { const p = find(m[1]); const f = p && path.join(p.dir, m[2]); if (!p || !isInside(f, p.dir)) { res.writeHead(404); return res.end(); } return serveFile(req, res, f); }
+    // Resolve referenced files against the owning project, including symlinks.
+    if(P.startsWith('/w/') || P.startsWith('/f/')){
+      const match=/^\/f\/(\w+)\/(.*)$/.exec(P);
+      const owner=match && find(match[1]);
+      if(match && !owner)return send(res,404,{error:'Unknown project'});
+      const file=path.resolve(owner?owner.dir:CFG.workspace,match?match[2]:P.slice(3));
+      if(!fs.existsSync(file))return send(res,404,{error:'File not found'});
+      const real=fs.realpathSync(file);
+      const project=owner||projects.find(p=>!p.loose&&isInside(file,p.dir));
+      const media=projects.some(p=>p.loose&&p.video===file&&real===fs.realpathSync(p.video));
+      if(!media && (!project || !isInside(real,fs.realpathSync(project.dir)) ||
+          /(^|\/)\.studio\/(?!poster[^/]*\.jpg$)/.test(real)))
+        return send(res,403,{error:'Outside project'});
+      return serveFile(req,res,real);
+    }
     // the app itself
     const f = path.join(UI, P === '/' ? 'index.html' : P);
     if (!isInside(f, UI) || !fs.existsSync(f)) return serveFile(req, res, path.join(UI, 'index.html'));
@@ -227,7 +295,7 @@ const server = http.createServer(async (req, res) => {
   } catch (e) { send(res, e.status || 500, { error: e.message }); }
 });
 
-// the text handed to Claude: everything it needs to act on the notes without opening the studio
+// the text handed to an agent: everything it needs to act on the notes without opening the studio
 export function handoff(p, notes) {
   const ts = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
   return [`Studio notes for "${p.name}" (${p.kind}, folder: ${p.dir})`, '',

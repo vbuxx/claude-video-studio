@@ -9,7 +9,7 @@ const camera=new T.PerspectiveCamera(48,9/16,.1,100);
 const ray=new T.Raycaster();
 const params=new URLSearchParams(location.search);
 const key=params.get('project');
-const response=await fetch('/api/project/'+key+'/drift?revision='+encodeURIComponent(params.get('revision')||'initial'));
+const response=await fetch('/api/project/'+key+'/drift?revision='+encodeURIComponent(params.get('revision')||'initial')+(params.has('proposal')?'&proposal='+encodeURIComponent(params.get('proposal')):''));
 if(!response.ok) throw Error((await response.json()).error);
 const {revision,manifest}=await response.json();
 const project=revision.data;

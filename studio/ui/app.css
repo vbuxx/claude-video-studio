@@ -157,3 +157,29 @@ main { overflow: auto; min-height: 0; }
 .context {padding:20px;overflow-wrap:anywhere}
 .production .note .h {flex-wrap:wrap}
 @media(max-width:1200px){.rv.production{grid-template-columns:210px minmax(0,1fr) 270px}.production .transport{flex-wrap:wrap}}
+
+.agent-chat {display:flex;flex-direction:column;gap:12px;overflow:auto;min-height:0;flex:1;padding:14px}
+.agent-chat>* {flex-shrink:0}
+.agent-row {display:flex;gap:6px;align-items:center}
+.agent-row>* {flex:1;min-width:0}
+.agent-row select {flex:2}
+.agent-row button {padding:7px 8px;font-size:13px}
+.agent-chat small,.agent-chat summary,.agent-chat label {font-size:12px;line-height:1.55;color:#b0b1b9}
+.agent-chat .agent-scope,.agent-progress {color:var(--acc);font:12px var(--mono)}
+.agent-chat textarea {width:100%;resize:vertical}
+.agent-chat .selected {background:var(--acc-bg);color:var(--acc);border-color:#566335}
+.run-history summary {cursor:pointer}
+.run-history div,.request,.change,.story-cards article {background:var(--card);border:1px solid var(--line);padding:10px 12px;border-radius:9px;margin:6px 0;font-size:13px;overflow-wrap:anywhere}
+.agent-chat p {margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.agent-chat .request {max-height:130px;overflow:auto}
+.story-cards article {display:grid;gap:6px}
+.story-cards .agent-row b {flex:4}
+.story-cards input[type=number]{width:80px}
+.story-cards input {min-width:0}
+.story-cards textarea {font-size:13px}
+.agent-chat .invalid {color:#ff9179}
+.board>button,.decision>button {width:100%;margin:6px 0}
+.decision {position:sticky;bottom:-14px;background:var(--bg2);padding:8px 0 14px;border-top:1px solid var(--line)}
+.proposal-tag {position:absolute;top:14px;left:14px;background:var(--acc);color:var(--acc-ink);padding:5px 8px;border-radius:5px;font:700 11px var(--mono)}
+.stage:has(.comparing) .pin {display:none}
+.to-agent {color:var(--acc);font-size:12px}

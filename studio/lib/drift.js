@@ -116,17 +116,17 @@ export function store(dir,styles){
     return read(meta.id);
   }
   // Synchronous compare-and-swap in the single local server. HEAD publishes last.
-  function commit(request,beforePublish=()=>{}){
+  function commit(request,beforePublish=()=>{},approved=null){
     check(json(path.join(dir,'project.json')).schemaVersion===1,'Unsupported project version');
     const prev=current();
     if(request.baseRevision!==prev.id)throw Object.assign(Error('Revision changed. Reload project.'),{status:409});
     const undo=request.undo===true;
-    keys(request,undo?'baseRevision undo':'baseRevision operations');
+    if(!approved)keys(request,undo?'baseRevision undo':'baseRevision operations');
     if(undo)check(prev.undoTarget,'No previous revision');
     const target=undo?read(prev.undoTarget):null;
-    const data=undo?target.data:apply(prev.data,request.operations,styles);
+    const data=approved?validate(approved.data,styles):undo?target.data:apply(prev.data,request.operations,styles);
     const id='r-'+randomUUID();
-    const rev={id,parent:prev.id,undoTarget:undo?(target.undoTarget??null):prev.id,actor:'creator',time:Date.now(),hash:hash(data),data};
+    const rev={id,parent:prev.id,undoTarget:undo?(target.undoTarget??null):prev.id,actor:approved?.provider||'creator',runId:approved?.id??null,brief:approved?.brief??(target||prev).brief??'',time:Date.now(),hash:hash(data),data};
     fs.mkdirSync(folder,{recursive:true});
     const write=(dest,value)=>{
       const tmp=dest+'.'+randomUUID()+'.tmp';
@@ -140,5 +140,5 @@ export function store(dir,styles){
     write(head,{schemaVersion:1,id});
     return rev;
   }
-  return {current,read,commit};
+  return {current,read,commit,approve:run=>commit({baseRevision:run.baseRevision},undefined,run)};
 }

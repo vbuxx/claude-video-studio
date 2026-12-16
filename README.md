@@ -1,10 +1,10 @@
 # Drift Studio
 
-Run `node studio/server.js`, then open [Library](http://127.0.0.1:7800) in Chrome. Choose **Bagaimana kereta uap bergerak?** to edit captions, review a Three.js animation and pin objects.
+Run `node studio/server.js`, then open [Library](http://127.0.0.1:7800) in Chrome. Choose **Bagaimana kereta uap bergerak?** to create a storyboard, switch between Codex and Claude Code, and review object-level revisions in Three.js.
 
-[Phase 1 guide](docs/phase-1/README.md) · [Illustrated History sample](studio/ui/styles/illustrated-history/preview.mp4) · [Phase 0 checks](docs/phase-0/README.md)
+[Phase 2 agent guide](docs/phase-2/README.md) · [Phase 1 guide](docs/phase-1/README.md) · [Illustrated History sample](studio/ui/styles/illustrated-history/preview.mp4) · [Phase 0 checks](docs/phase-0/README.md)
 
-![Drift Studio](docs/phase-1/Studio.png)
+![Drift Studio](docs/phase-2/review.png)
 
 ## Upstream Claude Video Studio documentation
 

@@ -43,5 +43,5 @@ export function workspace({p, P, h, api, toast, reopen, go}){
       h('button',{disabled:!revision.undoTarget,onclick:()=>save(true)},'Urungkan'),
       h('small',{},'REV  ·  '+revision.id.slice(0,10))));
   update();
-  return {rail,update,frame,scene};
+  return {rail,update,frame,scene,dirty:()=>shots.some(s=>drafts.has(s.id)&&drafts.get(s.id)!==s.caption)};
 }
