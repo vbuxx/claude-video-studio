@@ -61,3 +61,7 @@ Claude's tools: `studio_projects`, `studio_open`, `studio_notes`, `studio_note_r
 Everything stays on your computer. The server only listens on 127.0.0.1. Notes, frame pictures and settings live in each video's `.studio/` folder.
 
 More details: [`studio/README.md`](studio/README.md). License: [MIT](LICENSE).
+
+## Drift fork
+
+See [Phase 0 verification](docs/phase-0/README.md) for setup checks, the frame contract and CLI probes.

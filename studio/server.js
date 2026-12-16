@@ -2,6 +2,7 @@
 // Written as Code Studio — local review studio for videos of any kind. Node 22+, ffmpeg; no packages.
 //   node studio/server.js            → http://127.0.0.1:7800
 // Config: studio/config.json { "port": 7800, "workspace": "..", "roots": [{ "path": "videos", "type": "folder" }] }
+import { watchProjects } from './lib/watch.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,16 +34,24 @@ const decorate = p => {
 };
 const rescan = async () => { projects = (await scanAll(CFG.roots)).map(decorate); scannedAt = Date.now(); return projects; };
 const find = id => projects.find(p => p.id === id);
-const pub = p => { const { cfg, ...rest } = p; return rest; };
+const pub = p => {
+  const { cfg, ...rest } = p;
+  // The editor and MCP can update notes between scans or during a rescan.
+  rest.openNotes = notesOf(p).filter(n => n.status !== 'done').length;
+  return rest;
+};
 
 // ---------- live updates (SSE) ----------
 const clients = new Set();
 const broadcast = (type, data) => { const m = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of clients) c.write(m); };
-let watchTimer = null;
-const watchRoots = () => CFG.roots.forEach(r => { try { fs.watch(r.path, { recursive: true }, (ev, f) => {
-  if (!f || /(^|[\\/])(\.studio[\\/]peaks|\.chunks-|chunks[\\/])/.test(f)) return;
-  clearTimeout(watchTimer); watchTimer = setTimeout(async () => { await rescan(); broadcast('projects', { changed: f }); }, 400);
-}); } catch { } });
+let stopWatching = () => {};
+function watchRoots() {
+  stopWatching();
+  stopWatching = watchProjects(CFG.roots, async changed => {
+    await rescan();
+    broadcast('projects', { changed });
+  });
+}
 
 // ---------- notes ----------
 const notesOf = p => readJSON(p.notesFile, []) || [];

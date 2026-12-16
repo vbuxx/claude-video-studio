@@ -1,3 +1,4 @@
+import { frameReady, drawFrame } from '../ui/frame.js';
 // Turns a project into an mp4.
 //   page   : headless Chrome over the DevTools protocol, frame by frame, split into parallel chunks (one Chrome each)
 //   frames : ffmpeg straight from the image sequence
@@ -8,7 +9,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { run } from './util.js';
 
-const CHROME = [process.env.CHROME_PATH,
+export const CHROME = [process.env.CHROME_PATH,
   'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
@@ -36,10 +37,8 @@ async function cdpSession(port, profile, W, H) {
   return { send, evaluate, close };
 }
 
-// seek contract, in order: __seek(t) (may return a promise) → renderOut(t) → studioSeek(t); then two animation frames
-const SEEK = t => `(async () => { const t = ${t}; if (window.__seek) await window.__seek(t); else if (window.renderOut) window.renderOut(t); else if (window.studioSeek) await window.studioSeek(t);
-  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return true; })()`;
-const READY = `(() => { const ok = window.READY === true || !!window.__meta || typeof window.__seek === 'function' || typeof window.renderOut === 'function'; return ok; })()`;
+const SEEK = t => `(${drawFrame.toString()})(window,${JSON.stringify(t)},true)`;
+const READY = `(${frameReady.toString()})(window)`;
 
 async function renderChunk({ url, W, H, fps, f0, f1, out, port, onFrame, signal }) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-render-'));
@@ -49,7 +48,7 @@ async function renderChunk({ url, W, H, fps, f0, f1, out, port, onFrame, signal 
     await s.send('Page.enable'); await s.send('Page.navigate', { url });
     let ok = false; for (let i = 0; i < 400 && !ok; i++) { await sleep(150); try { ok = await s.evaluate(READY); } catch { } }
     if (!ok) throw new Error('the page never became ready (no __seek / renderOut / READY)');
-    await s.evaluate('document.fonts.ready.then(() => true)');
+
     const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'png', '-i', '-',
       '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-pix_fmt', 'yuv420p', out], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
     let ffErr = ''; ff.stderr.on('data', d => ffErr += d);

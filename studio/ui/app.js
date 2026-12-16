@@ -142,6 +142,9 @@ async function reviewPage(main, id) {
   const reload = async () => { const q = await api('project/' + id); p.notes = q.notes; p.outputs = q.outputs; p.posterUrl = q.posterUrl; drawSide(); };
   const addNote = async () => {
     const text = ta.value.trim(); if (!text) { ta.focus(); return; }
+    P.pause();
+    if (P.range) P.seek(P.range[0]);
+    await P.settled?.();
     const image = P.snapshot();
     const b = { t: P.range ? P.range[0] : P.t, t2: P.range ? P.range[1] : null, text, x: pin?.x ?? null, y: pin?.y ?? null, image };
     const n = await api(`project/${id}/notes`, { body: b }); ta.value = ''; pin = null; curNote = n.id; await reload(); toast('Note saved');

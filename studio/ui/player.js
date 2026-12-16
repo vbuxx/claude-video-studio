@@ -1,13 +1,14 @@
+import { frameReady, drawFrame, snapshotLayers } from './frame.js';
 // One player for every kind of project. All share: seek(t), play(), pause(), t, dur, w, h, snapshot().
 //   page   : the film page runs in an iframe; the studio owns the clock and calls the page's time hook every frame
-//            hooks, first found wins: renderOut(t) (sync) → __seek(t) (may be async) → studioSeek(t)
+//            hooks, first found wins: __seek(t) → renderOut(t) → studioSeek(t)
 //            size/length: window.__config {width,height,fps,duration} → __meta → studio.json → biggest canvas → 1920×1080
 //   video  : a <video> element
 //   frames : numbered images, preloaded around the playhead; optional sound
 export function createPlayer(p, host, { onReady = () => { }, onError = () => { } } = {}) {
   const P = { t: 0, dur: p.dur || 0, fps: p.fps || 30, w: p.width || 0, h: p.height || 0, playing: false, ready: false, rate: 1, loop: false, range: null };
   const frame = document.createElement('div'); frame.className = 'frame'; host.append(frame);
-  let audio = null, clock0 = 0, t0 = 0, raf = 0, destroyed = false, draw = () => { }, snap = () => null, pending = false;
+  let audio = null, clock0 = 0, t0 = 0, raf = 0, destroyed = false, draw = () => { }, snap = () => null, pending = null;
   const fit = () => {
     if (!P.w) return; const r = host.getBoundingClientRect(), s = Math.min((r.width - 24) / P.w, (r.height - 24) / P.h);
     frame.style.width = P.w + 'px'; frame.style.height = P.h + 'px';
@@ -25,19 +26,33 @@ export function createPlayer(p, host, { onReady = () => { }, onError = () => { }
     const wait = setInterval(() => {
       if (destroyed) return clearInterval(wait);
       let w; try { w = f.contentWindow; } catch { }
-      const has = w && (typeof w.renderOut === 'function' || typeof w.__seek === 'function' || typeof w.studioSeek === 'function');
-      if (has && (w.READY === true || w.__meta || typeof w.__seek === 'function')) {
+      if (w && frameReady(w)) {
         clearInterval(wait);
         const c = w.__config || w.VH_CONFIG || {}, m = w.__meta || {};
         const cv = [...w.document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0];
         P.w = +c.width || p.width || (cv && cv.width >= 200 ? cv.width : 1920); P.h = +c.height || p.height || (cv && cv.height >= 200 ? cv.height : 1080);
         P.dur = +c.duration || +m.duration || P.dur; P.fps = +c.fps || +m.fps || P.fps;
+        let latest, failed;
+        // Coalesce scrub events but always paint the last requested frame.
         draw = t => {
-          if (w.renderOut) { try { w.renderOut(t); } catch (e) { onError(e.message); } return; }
-          if (pending) return; pending = true;
-          Promise.resolve().then(() => (w.__seek || w.studioSeek)(t)).catch(e => onError(e.message)).finally(() => pending = false);
+          latest = t;
+          if (pending) return;
+          pending = (async () => {
+            while (!destroyed && latest !== undefined) {
+              const next = latest;
+              latest = undefined;
+              failed = false;
+              try { await drawFrame(w, next); }
+              catch (error) { failed = true; onError(error.message); }
+            }
+          })().finally(() => { pending = null; });
         };
-        snap = () => { const c2 = [...w.document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0]; try { return c2 && c2.width >= 200 ? grab(c2) : null; } catch { return null; } };
+        P.settled = () => pending || Promise.resolve();
+        snap = () => {
+          if (failed || pending) return null;
+          try { return snapshotLayers(w, P.w, P.h); }
+          catch (error) { onError(error.message); return null; }
+        };
         ready();
       } else if (performance.now() - started > 90000) { clearInterval(wait); onError('The page never exposed a time hook (renderOut / __seek). It plays on its own; notes still work.'); P.w = p.width || 1920; P.h = p.height || 1080; fit(); }
     }, 100);

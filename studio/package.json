@@ -3,6 +3,6 @@
  "version": "0.1.0",
  "private": true,
  "type": "module",
- "scripts": { "start": "node server.js", "mcp": "node mcp.js" },
+ "scripts": { "doctor": "node doctor.js", "test": "node --test test/*.test.js", "start": "node server.js", "mcp": "node mcp.js" },
  "engines": { "node": ">=22" }
 }

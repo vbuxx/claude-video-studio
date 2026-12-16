@@ -1,0 +1,22 @@
+<!doctype html>
+<style>body{margin:0}canvas{position:absolute;inset:0}</style>
+<canvas id="scene" width="360" height="640"></canvas>
+<canvas data-studio-overlay id="caption" width="360" height="640"></canvas>
+<script>
+window.__config={width:360,height:640,fps:8,duration:1.25};
+const bg=scene.getContext('2d'), text=caption.getContext('2d');
+window.renderOut=()=>{ bg.fillStyle='red';bg.fillRect(0,0,360,640); };
+window.studioAssetsReady=new Promise(resolve=>setTimeout(resolve,350)).then(async()=>{
+  const font=await new FontFace('LateCaption','local("Arial")').load();
+  document.fonts.add(font);
+});
+window.__seek=async t=>{
+  if(!document.fonts.size) throw Error('Font not loaded');
+  const frame=Math.round(t*8);
+  bg.fillStyle='#143458';bg.fillRect(0,0,360,640);
+  bg.fillStyle='#ffa732';bg.fillRect(24+frame*25,210,70,70);
+  text.clearRect(0,0,360,640);text.fillStyle='white';
+  text.font='bold 36px LateCaption';text.fillText('FRAME '+frame,65,470);
+};
+window.READY=true;
+</script>

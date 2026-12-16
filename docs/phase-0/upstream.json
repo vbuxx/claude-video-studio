@@ -1,0 +1,32 @@
+{
+  "seek": {
+    "times": [
+      0,
+      1,
+      0.25
+    ],
+    "width": 1080,
+    "height": 1920,
+    "dur": 8,
+    "fps": 30
+  },
+  "studio_projects": "1tnr80f  page   hello-studio  1080×1920 8.0 s  status=draft  open notes=0  <workspace>/videos/hello-studio",
+  "studio_open": "Opened hello-studio: http://127.0.0.1:20895/#/p/1tnr80f",
+  "pin": {
+    "x": 0.3,
+    "y": 0.6,
+    "t": 0.25
+  },
+  "studio_notes": "## hello-studio (1tnr80f, page) — <workspace>/videos/hello-studio\n- note xgx5t1t [sent] at 0:00.25 · spot 30%,60%: Test pin\n  frame image: <workspace>/videos/hello-studio/.studio/shots/xgx5t1t.jpg",
+  "studio_note_reply": "Note xgx5t1t → fixed.",
+  "studio_render": "Queued render 4hmoquoh for hello-studio. Check with studio_jobs.",
+  "studio_jobs": "4hmoquoh hello-studio done joining 240/240 → <workspace>/videos/hello-studio/renders/hello-studio-20261216T020614.mp4",
+  "mp4": {
+    "codec_name": "h264",
+    "width": 1080,
+    "height": 1920,
+    "r_frame_rate": "30/1",
+    "duration": "8.000000",
+    "nb_frames": "240"
+  }
+}
